@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0（候選版，未發佈）
+
+- 桌面版可切換繁中和英文，增加鍵盤捷徑導覽、焦點提示、窄視窗排版與逐筆 Ping 文字結果。
+- 系統匣選單跟隨語言。啟用通知後，狀態改變也會顯示於應用程式內。Windows 使用本程式識別碼並回報通知提交錯誤。
+- 新增 Windows NSIS、Linux Debian、macOS App 候選建置、離線原生啟動檢查與簽章驗證。正式發行條件見 [RELEASE.md](RELEASE.md)。
+
 ## 0.6.0（未發佈）
 
 - 「開發工具」支援單次 HTTP(S) API 請求與 WebSocket 文字收發，以及離線 JSON 排版、壓縮、IP 轉換和唯讀 Hosts、路由表、IPv4 ARP 快取。CLI 以 `--tool` 選擇，HTTP 與 WebSocket 從標準輸入讀取 JSON 物件。HTTP 可選填 `method`（預設 GET）、`headers`（每行一個標頭）及 `body` 字串。WebSocket 可選填 `body`；留空只接收，讀取第一則資料訊息後關閉。直連且不跟隨轉址，HTTP 本文及 WebSocket 訊息上限 1 MiB。JSON 輸入上限 1 MiB，輸出上限 4 MiB。請求與結果不寫入歷史，輸入仍會傳送至指定服務，輸出可能含機密，請勿在指令或範例中放入真實權杖。

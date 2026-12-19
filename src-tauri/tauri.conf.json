@@ -1,6 +1,6 @@
 {
   "productName": "Network Toolkit",
-  "version": "0.6.0",
+  "version": "1.0.0",
   "identifier": "io.github.eton7946.networktoolkit",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -12,8 +12,8 @@
     "windows": [
       {
         "title": "Network Toolkit",
-        "width": 1080,
-        "height": 800,
+        "width": 1180,
+        "height": 820,
         "minWidth": 660,
         "minHeight": 540
       }
@@ -23,6 +23,9 @@
     }
   },
   "bundle": {
-    "active": false
+    "active": true,
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
+    "targets": ["nsis", "deb", "app"],
+    "shortDescription": "Single-target network diagnostics and local developer tools"
   }
 }

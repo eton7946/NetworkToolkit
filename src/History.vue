@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, english, diagnosticText } from "./i18n";
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 type Favorite = {
@@ -58,14 +59,17 @@ async function action(fn: () => Promise<void>) {
   try {
     await fn();
   } catch (e) {
-    message.value = String(e);
+    message.value = diagnosticText(String(e));
   } finally {
     pending.value = false;
   }
 }
 onMounted(() => {
   if (!isTauri()) {
-    message.value = "請在桌面版使用監控";
+    message.value = t(
+      "請在桌面版使用監控",
+      "Open the desktop app to monitor services",
+    );
     return;
   }
   void refreshTraffic();
@@ -84,7 +88,7 @@ function save() {
       interval: interval.value,
     });
     await refresh(id);
-    message.value = "已儲存收藏與間隔";
+    message.value = t("已儲存收藏與間隔", "Favorite and interval saved");
   });
 }
 function remove() {
@@ -99,7 +103,7 @@ function download(format: string) {
       service: selected.value,
       format,
     });
-    message.value = "已匯出至 " + path;
+    message.value = t("已匯出至 ", "Exported to ") + path;
   });
 }
 let stopping = false;
@@ -113,19 +117,34 @@ async function start() {
   try {
     const id = await invoke<number>("begin");
     if (stopping) return;
-    const updates = new Channel<boolean>();
-    updates.onmessage = (delivered) => {
-      if (!delivered) message.value = "系統通知傳送失敗";
-      if (!stopping) void refresh().catch((e) => (message.value = String(e)));
+    const updates = new Channel<{
+      delivered: boolean;
+      changed: boolean;
+      ok: boolean;
+    }>();
+    updates.onmessage = ({ delivered, changed, ok }) => {
+      if (notify.value && changed && !stopping)
+        message.value = ok
+          ? t("監控服務已恢復", "Service recovered")
+          : t("監控服務檢查失敗", "Service check failed");
+      if (!delivered)
+        message.value += " · " + t("系統通知傳送失敗", "Notification failed");
+      if (!stopping)
+        void refresh().catch(
+          (e) => (message.value = diagnosticText(String(e))),
+        );
     };
     await invoke("follow", {
       id,
       service: selected.value,
       notify: notify.value,
+      english: english.value,
       updates,
     });
   } catch (e) {
-    message.value = stopping ? "監控已停止" : String(e);
+    message.value = stopping
+      ? t("監控已停止", "Monitoring stopped")
+      : String(e);
   } finally {
     running.value = false;
     emit("busy", false);
@@ -136,7 +155,7 @@ async function stop() {
   try {
     await invoke("cancel");
   } catch (e) {
-    message.value = String(e);
+    message.value = diagnosticText(String(e));
     stopping = false;
   }
 }
@@ -144,30 +163,34 @@ async function stop() {
 <template>
   <form @submit.prevent="save">
     <label
-      >服務根網址或主機<input
+      >{{ t("服務根網址或主機", "Service origin or host")
+      }}<input
         v-model="target"
         :disabled="running || pending"
         placeholder="https://example.com"
         required
     /></label>
     <label
-      >埠<input
+      >{{ t("埠", "Port")
+      }}<input
         type="number"
         min="1"
         max="65535"
         v-model="port"
         :disabled="running || pending"
-        placeholder="自動"
+        :placeholder="t('自動', 'Auto')"
     /></label>
     <label
-      >服務<select v-model="mode" :disabled="running || pending">
+      >{{ t("服務", "Service")
+      }}<select v-model="mode" :disabled="running || pending">
         <option value="http">HTTP(S)</option>
         <option value="tcp">TCP</option>
         <option value="tls">TLS</option>
       </select></label
     >
     <label
-      >間隔（秒）<input
+      >{{ t("間隔（秒）", "Interval (s)")
+      }}<input
         v-model="interval"
         type="number"
         min="5"
@@ -175,37 +198,41 @@ async function stop() {
         required
         :disabled="running || pending"
     /></label>
-    <button class="go" :disabled="running || pending">儲存收藏</button>
+    <button class="go" :disabled="running || pending">
+      {{ t("儲存收藏", "Save favorite") }}
+    </button>
   </form>
   <p role="status" v-if="message">{{ message }}</p>
   <section v-if="current">
     <div class="top">
       <label
-        >已收藏服務<select
+        >{{ t("已收藏服務", "Favorites")
+        }}<select
           v-model="selected"
           :disabled="running || pending"
           @change="action(() => refresh())"
         >
           <option v-for="s in items" :key="s.id" :value="s.id">
-            {{ s.mode.toUpperCase() }} · {{ s.origin }} · {{ s.interval }} 秒
+            {{ s.mode.toUpperCase() }} · {{ s.origin }} · {{ s.interval }}
+            {{ t("秒", "s") }}
           </option>
         </select></label
       >
       <label
-        ><input
-          type="checkbox"
-          v-model="notify"
-          :disabled="running"
-        />狀態通知</label
+        ><input type="checkbox" v-model="notify" :disabled="running" />{{
+          t("狀態通知", "Notify me")
+        }}</label
       >
-      <button v-if="running" class="stop" @click="stop">停止監控</button>
+      <button v-if="running" class="stop" @click="stop">
+        {{ t("停止監控", "Stop monitoring") }}
+      </button>
       <button v-else class="go" :disabled="pending" @click="start">
-        開始監控
+        {{ t("開始監控", "Start monitoring") }}
       </button>
     </div>
     <div class="top">
       <b
-        >可用率
+        >{{ t("可用率", "Availability") }}
         {{
           current.total
             ? ((100 * current.passed) / current.total).toFixed(1) + "%"
@@ -213,32 +240,38 @@ async function stop() {
         }}</b
       >
       <small
-        >{{ current.passed }} / {{ current.total }} 次通過 · 最近 1,000
-        筆</small
+        >{{ current.passed }} / {{ current.total }}
+        {{ t("次通過 · 最近 1,000 筆", "passed · last 1,000 checks") }}</small
       >
       <button :disabled="running || pending" @click="confirmDelete = true">
-        刪除收藏
+        {{ t("刪除收藏", "Delete favorite") }}
       </button>
     </div>
     <div class="top" v-if="confirmDelete">
-      一併刪除這個服務的歷史？
-      <button @click="confirmDelete = false">取消</button
-      ><button class="stop" @click="remove">確認刪除</button>
+      {{
+        t("一併刪除這個服務的歷史？", "Delete this favorite and its history?")
+      }}
+      <button @click="confirmDelete = false">
+        {{ t("取消", "Cancel") }}</button><button class="stop" @click="remove">
+        {{ t("確認刪除", "Confirm deletion") }}
+      </button>
     </div>
-    <div class="history" v-if="entries.length">
+    <div class="history" tabindex="0" v-if="entries.length">
       <table>
         <thead>
           <tr>
-            <th>本機時間</th>
-            <th>結果</th>
-            <th>總耗時</th>
+            <th>{{ t("本機時間", "Local time") }}</th>
+            <th>{{ t("結果", "Result") }}</th>
+            <th>{{ t("總耗時", "Elapsed") }}</th>
             <th>HTTP</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="e in entries">
             <td>{{ new Date(e.time * 1000).toLocaleString() }}</td>
-            <td :class="e.ok ? 'ok' : 'warn'">{{ e.ok ? "通過" : "失敗" }}</td>
+            <td :class="e.ok ? 'ok' : 'warn'">
+              {{ e.ok ? t("通過", "Passed") : t("失敗", "Failed") }}
+            </td>
             <td>{{ e.ms }} ms</td>
             <td>{{ e.status ?? "—" }}</td>
           </tr>
@@ -246,8 +279,9 @@ async function stop() {
       </table>
     </div>
     <footer>
-      <small>匿名匯出，不含服務位址</small
-      ><button
+      <small>{{
+        t("匿名匯出，不含服務位址", "Exports omit service addresses")
+      }}</small><button
         v-for="f in ['csv', 'json', 'html']"
         @click="download(f)"
         :disabled="!entries.length || pending"
@@ -258,15 +292,22 @@ async function stop() {
   </section>
   <section>
     <div class="top">
-      <b>介面流量</b><small>系統累積位元組 · 每 3 秒更新</small>
+      <b>{{ t("介面流量", "Interface traffic") }}</b><small>{{
+        t(
+          "系統累積位元組 · 每 3 秒更新",
+          "Cumulative bytes · updated every 3 seconds",
+        )
+      }}</small>
     </div>
-    <p v-if="unavailable">系統未提供流量計數器</p>
+    <p v-if="unavailable">
+      {{ t("系統未提供流量計數器", "Traffic counters unavailable") }}
+    </p>
     <table v-else>
       <thead>
         <tr>
-          <th>介面</th>
-          <th>接收 RX</th>
-          <th>傳送 TX</th>
+          <th>{{ t("介面", "Interface") }}</th>
+          <th>{{ t("接收 RX", "Received RX") }}</th>
+          <th>{{ t("傳送 TX", "Sent TX") }}</th>
         </tr>
       </thead>
       <tbody>

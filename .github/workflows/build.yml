@@ -19,9 +19,29 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev iputils-ping iproute2
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev iputils-ping iproute2 xvfb xauth dbus-x11
       - run: npm ci
       - run: npm run build
-      - run: cargo test --workspace
-      - run: cargo build -p ntk --release
-      - run: npm run tauri -- build --no-bundle
+      - run: cargo test --workspace --locked
+      - run: cargo build -p ntk --release --locked
+      - if: runner.os == 'Windows'
+        run: npm run tauri -- build --bundles nsis
+      - if: runner.os == 'macOS'
+        run: npm run tauri -- build --bundles app
+      - if: runner.os == 'Linux'
+        run: npm run tauri -- build --bundles deb
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify native candidate (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a dbus-run-session -- python scripts/verify_candidate.py
+      - name: Verify native candidate (Windows and macOS)
+        if: runner.os != 'Linux'
+        run: python scripts/verify_candidate.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          path: target/release/candidate/
+          if-no-files-found: error
+          retention-days: 7

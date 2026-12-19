@@ -125,6 +125,35 @@ async fn developer(
         )
         .await
 }
+#[tauri::command]
+fn tray_language(app: tauri::AppHandle, english: bool) -> Result<(), String> {
+    let Some(menu) = app.try_state::<tauri::menu::Menu<tauri::Wry>>() else {
+        return Ok(());
+    };
+    for (id, zh, en) in [
+        ("show", "開啟 Network Toolkit", "Open Network Toolkit"),
+        ("hide", "隱藏視窗", "Hide window"),
+        ("quit", "結束", "Quit"),
+    ] {
+        if let Some(item) = menu.get(id) {
+            if let Some(text) = item.as_menuitem() {
+                text.set_text(if english { en } else { zh })
+                    .map_err(|_| "Tray menu unavailable")?
+            }
+        }
+    }
+    Ok(())
+}
+#[tauri::command]
+fn smoke_mode() -> bool {
+    std::env::args_os().any(|a| a == "--smoke-test")
+}
+#[tauri::command]
+fn smoke_complete(app: tauri::AppHandle, passed: bool) {
+    if smoke_mode() {
+        app.exit(if passed { 0 } else { 1 });
+    }
+}
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::{menu::MenuBuilder, tray::TrayIconBuilder};
     let menu = MenuBuilder::new(app)
@@ -156,6 +185,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+    app.manage(menu);
     Ok(())
 }
 fn main() {
@@ -171,6 +201,9 @@ fn main() {
             generation: watch::channel(0).0,
         })
         .invoke_handler(tauri::generate_handler![
+            smoke_mode,
+            smoke_complete,
+            tray_language,
             begin,
             diagnose,
             monitor,

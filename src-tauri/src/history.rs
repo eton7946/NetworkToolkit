@@ -7,6 +7,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager};
+#[cfg(not(windows))]
 use tauri_plugin_notification::NotificationExt;
 
 #[derive(Serialize)]
@@ -145,6 +146,43 @@ pub async fn traffic() -> Result<Vec<ntk_core::Traffic>, String> {
     ntk_core::traffic().await
 }
 
+// The plugin dispatches asynchronously on Windows and discards the OS result.
+// Use our own app identity and propagate submission failures to the UI.
+#[cfg(windows)]
+async fn send_alert(app: &AppHandle, body: &'static str) -> bool {
+    let id = app.config().identifier.clone();
+    tokio::task::spawn_blocking(move || {
+        notify_rust::Notification::new()
+            .app_id(&id)
+            .summary("Network Toolkit")
+            .body(body)
+            .show()
+            .is_ok()
+    })
+    .await
+    .unwrap_or(false)
+}
+#[cfg(not(windows))]
+async fn send_alert(app: &AppHandle, body: &'static str) -> bool {
+    app.notification()
+        .builder()
+        .title("Network Toolkit")
+        .body(body)
+        .show()
+        .is_ok()
+}
+
+#[derive(Serialize)]
+pub struct Update {
+    delivered: bool,
+    changed: bool,
+    ok: bool,
+}
+
+fn transition(previous: Option<bool>, ok: bool) -> bool {
+    previous.is_some_and(|p| p != ok)
+}
+
 #[tauri::command]
 pub async fn follow(
     app: AppHandle,
@@ -152,7 +190,8 @@ pub async fn follow(
     id: u32,
     service: i64,
     notify: bool,
-    updates: tauri::ipc::Channel<bool>,
+    english: Option<bool>,
+    updates: tauri::ipc::Channel<Update>,
 ) -> Result<(), String> {
     let item = favorites(&open(&app)?)
         .map_err(db_error)?
@@ -174,21 +213,24 @@ pub async fn follow(
                 let report = plan.run(&item.origin, None, Duration::from_secs(5)).await?;
                 let ok = record(&mut open(&app)?, service, &report).map_err(db_error)?;
                 let mut delivered = true;
-                if notify && previous.is_some_and(|p| p != ok) {
-                    delivered = app
-                        .notification()
-                        .builder()
-                        .title("Network Toolkit")
-                        .body(if ok {
-                            "監控服務已恢復"
-                        } else {
-                            "監控服務檢查失敗"
-                        })
-                        .show()
-                        .is_ok();
+                let changed = transition(previous, ok);
+                if notify && changed {
+                    let body = match (english.unwrap_or(false), ok) {
+                        (true, true) => "Service recovered",
+                        (true, false) => "Service check failed",
+                        (false, true) => "監控服務已恢復",
+                        (false, false) => "監控服務檢查失敗",
+                    };
+                    delivered = send_alert(&app, body).await;
                 }
                 previous = Some(ok);
-                updates.send(delivered).map_err(|_| "監控通道已關閉")?;
+                updates
+                    .send(Update {
+                        delivered,
+                        changed,
+                        ok,
+                    })
+                    .map_err(|_| "監控通道已關閉")?;
                 tokio::time::sleep(Duration::from_secs(item.interval.into())).await;
             }
         })
@@ -248,6 +290,13 @@ pub async fn export_history(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_changes_notify() {
+        assert!(!transition(None, false));
+        assert!(!transition(Some(false), false));
+        assert!(transition(Some(false), true));
+        assert!(transition(Some(true), false));
+    }
     #[test]
     fn privacy_retention_and_cascade() {
         let mut db = init(Connection::open_in_memory().unwrap()).unwrap();

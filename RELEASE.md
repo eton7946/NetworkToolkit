@@ -1,0 +1,49 @@
+# Network Toolkit 1.0.0 · Release candidate
+
+**候選版，尚未簽章或正式發佈。** 目前沒有經驗證的正式下載檔。CI 只建立候選產物，不會推送標籤或公開 GitHub Release。
+
+## 繁體中文發行說明
+
+- 桌面版可切換繁體中文與英文，改善鍵盤焦點、頁面導覽、對比和小視窗排版。持續 Ping 的逐筆結果可直接閱讀。
+- 啟用通知後，服務中斷和恢復會顯示在視窗內。Windows 也會嘗試送出原生通知。系統接受請求仍可能因通知設定或專注模式而不顯示橫幅。
+- 收藏與歷史沿用本機 SQLite。收藏存有服務位址，請保護資料目錄。診斷報告可匿名複製，開發工具及本機查詢畫面可能包含敏感資訊。
+- 使用下列驗證流程核對受測提交、三平台套件及發行者簽章。任何未驗證項目都應保留候選標示。請勿把憑證、私鑰、簽章密碼或本機測試資料提交至倉庫。
+
+## English release notes
+
+**Candidate only. No signed public release is verified.** CI stages test artifacts and never publishes a tag or release.
+
+- Switch the desktop app between Traditional Chinese and English. Navigation, keyboard focus, contrast and narrow layouts have been revised. Ping samples are also available as text.
+- Opt-in monitoring alerts show service failures and recovery in the app. A successful Windows notification API call does not confirm a visible banner.
+- The local SQLite schema is unchanged. Protect the data directory because favorites contain addresses. Anonymous reports exclude targets. Developer and local views may display sensitive data.
+
+## Native verification / 原生驗證
+
+Use a clean checkout of the exact tested commit on each OS. Install Node 24, stable Rust, Python 3.12+, Tauri prerequisites and 7-Zip on Windows. The Linux CI runner uses Xvfb and a D-Bus session.
+
+```sh
+npm ci
+npm run build
+cargo test --workspace --locked
+cargo build -p ntk --release --locked
+```
+
+| OS | Build | Check |
+| --- | --- | --- |
+| Windows | `npm run tauri -- build --bundles nsis` | `python scripts/verify_candidate.py` |
+| macOS | `npm run tauri -- build --bundles app` | `python3 scripts/verify_candidate.py` |
+| Ubuntu | `npm run tauri -- build --bundles deb` | `xvfb-run -a dbus-run-session -- python3 scripts/verify_candidate.py` |
+
+The script checks CLI version and offline IPv4/IPv6 results. It launches the desktop executable twice from the extracted NSIS or Debian payload or the macOS bundle. The WebView switches both languages, verifies navigation and calls Rust over IPC. The script copies candidate files and SHA256SUMS to `target/release/candidate`. CI retains the candidate archive for seven days. Use a fresh output directory for each build. Preserve executable permissions when distributing Unix tools.
+
+Before release, test installation, upgrade, removal, tray controls, notifications, high zoom and keyboard-only operation on clean machines. Check with Narrator, VoiceOver and Orca. Confirm that saved data is retained during upgrade and that no personal data appears in files for distribution.
+
+## Signing and publication / 簽章與發佈
+
+Sign in a trusted environment outside pull-request jobs. Do not put signing material in this repository. The verification script does not sign binaries. Run `python scripts/verify_candidate.py --require-signed` on each platform using the final signed artifacts and the appropriate trusted configuration.
+
+- Windows requires a valid timestamped Authenticode signature from the publisher identified by `NTK_SIGNER_THUMBPRINT` on the CLI, desktop executable, embedded executable and NSIS installer. Sign the application before packaging and sign the installer afterwards.
+- macOS requires signed and notarized Developer ID artifacts. Set `NTK_APPLE_TEAM` to the expected team. Verify both executable and app with codesign and Gatekeeper, and validate the stapled ticket on the app.
+- Linux requires detached .asc signatures alongside the CLI and Debian package. Set `NTK_RELEASE_KEYRING` to a dedicated public keyring containing only the release signer. Verification uses gpgv.
+
+A failed check blocks promotion. Use only files from a fresh successful `target/release/verified` directory. Verify that the release tag resolves to the reviewed main commit, compare the draft asset list and SHA-256 digests with the signed build, then download and verify the published files again before announcing availability. Recheck the signatures independently of checksums.

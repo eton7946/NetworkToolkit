@@ -1,8 +1,12 @@
-# Network Toolkit v0.6.0
+# Network Toolkit v1.0.0
 
 [繁體中文](README.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
-A Tokio diagnostic core shared by the ntk CLI and a Traditional Chinese Tauri 2 / Vue 3 desktop app. Test one authorized host at a time.
+A Tokio diagnostic core shared by the ntk CLI and a bilingual Tauri 2 / Vue 3 desktop app. Test one authorized host at a time.
+
+**Release candidate only.** See [release notes and verification](RELEASE.md) before using the native packages. CI candidate artifacts are for testing.
+
+Switch between Traditional Chinese and English in the top right corner. This preference stays on the device. Press Tab then Enter on Skip to content to bypass navigation. The Ping page includes a text list of samples alongside the chart. CLI and some low-level messages remain in Traditional Chinese. System output, DNS data and server bodies stay in their original language.
 
 Install stable Rust, Node 24 and [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). For CLI only, skip Node and the webview. Linux CLI builds need a C compiler and system CA certificates. Install system ping and either ss on Linux or netstat on macOS and Windows.
 
@@ -58,4 +62,4 @@ Completed reports exit 0 by default. For a single diagnosis, `--strict` exits 1 
 
 Copy or use --redact for a report without addresses or URLs. Ports, status and timing remain. Local output and the screen can contain private data. Avoid secrets in URLs as requests reach the destination and shell history may persist.
 
-After npm ci, run npm run build, cargo test --workspace (loopback fixtures with a private test CA), cargo build -p ntk --release and npm run tauri -- build --no-bundle. Binaries appear in target/release.
+After npm ci, run npm run build, cargo test --workspace (loopback fixtures with a private test CA), cargo build -p ntk --release and npm run tauri -- build --no-bundle. Binaries appear in target/release. Run `python scripts/verify_candidate.py --smoke-only` to check native startup and IPC.

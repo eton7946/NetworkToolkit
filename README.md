@@ -1,8 +1,12 @@
-# Network Toolkit v0.6.0
+# Network Toolkit v1.0.0
 
 [English](README.en.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
-以 Tokio 核心驅動 ntk 命令列與 Tauri 2、Vue 3 繁中桌面版。每次只診斷一個指定目標，請限於有權測試的服務。
+以 Tokio 核心驅動 ntk 命令列與 Tauri 2、Vue 3 繁中與英文桌面版。每次只診斷一個指定目標，請限於有權測試的服務。
+
+**候選版本，尚未正式發佈。** [發行說明與驗證流程](RELEASE.md) 說明原生套件和簽章狀態。CI 的 candidate 檔案僅供驗收。
+
+右上角可切換繁體中文或英文，偏好僅存於本機。鍵盤使用者可按 Tab 到「跳到內容」，以 Enter 略過導覽。持續 Ping 可展開逐筆結果，不必依靠顏色判讀。CLI 及部分底層訊息仍為繁中。系統工具、網域資料及伺服器本文保留原文。
 
 ## 開始使用
 
@@ -65,9 +69,10 @@ npm run tauri -- dev
 ```sh
 npm ci
 npm run build
-cargo test --workspace
+cargo test --workspace --locked
 cargo build -p ntk --release
 npm run tauri -- build --no-bundle
+python scripts/verify_candidate.py --smoke-only
 ```
 
 測試使用 loopback 與測試專用 CA 驗證 TCP、TLS 和 HTTP，無須公網服務。可執行檔在 `target/release`。

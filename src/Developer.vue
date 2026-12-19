@@ -1,29 +1,68 @@
 <script setup lang="ts">
+import { t, diagnosticText } from "./i18n";
 import { computed, ref } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 const emit = defineEmits<{ busy: [value: boolean] }>();
-const tools = [
-  [
-    "http",
-    "HTTP API",
-    "直接送出單次請求，不跟隨重新導向。回應僅顯示部分標頭與本文。",
-  ],
-  [
-    "ws",
-    "WebSocket",
-    "傳送一則文字後讀取第一則回應。訊息留空只接收，完成後關閉。",
-  ],
-  ["json", "JSON 排版", "離線驗證並排版 JSON。"],
-  ["compact", "JSON 壓縮", "離線驗證並移除 JSON 空白。"],
-  [
-    "ip",
-    "IP 轉換",
-    "輸入 IPv4、IPv6、十進位、0x 十六進位或 0b 二進位。整數前加 v6: 可指定 IPv6。",
-  ],
-  ["hosts", "Hosts", "唯讀顯示本機 Hosts 檔案。"],
-  ["routes", "路由表", "唯讀顯示本機路由。"],
-  ["arp", "ARP 快取", "唯讀顯示本機 IPv4 鄰居快取。"],
-] as const;
+const tools = computed(
+  () =>
+    [
+      [
+        "http",
+        "HTTP API",
+        t(
+          "直接送出單次請求，不跟隨重新導向。回應僅顯示部分標頭與本文。",
+          "Send one request without following redirects. Shows selected headers and the response body.",
+        ),
+      ],
+      [
+        "ws",
+        "WebSocket",
+        t(
+          "傳送一則文字後讀取第一則回應。訊息留空只接收，完成後關閉。",
+          "Send one text message, read the first reply and close. Leave blank to receive only.",
+        ),
+      ],
+      [
+        "json",
+        t("JSON 排版", "Format JSON"),
+        t("離線驗證並排版 JSON。", "Validate and format JSON offline."),
+      ],
+      [
+        "compact",
+        t("JSON 壓縮", "Minify JSON"),
+        t(
+          "離線驗證並移除 JSON 空白。",
+          "Validate and remove JSON whitespace offline.",
+        ),
+      ],
+      [
+        "ip",
+        t("IP 轉換", "Convert IP"),
+        t(
+          "輸入 IPv4、IPv6、十進位、0x 十六進位或 0b 二進位。整數前加 v6: 可指定 IPv6。",
+          "Enter an IP or decimal, 0x hex or 0b binary number. Prefix an integer with v6: for IPv6.",
+        ),
+      ],
+      [
+        "hosts",
+        "Hosts",
+        t("唯讀顯示本機 Hosts 檔案。", "Read the local Hosts file."),
+      ],
+      [
+        "routes",
+        t("路由表", "Routes"),
+        t("唯讀顯示本機路由。", "Read the local routing table."),
+      ],
+      [
+        "arp",
+        t("ARP 快取", "ARP cache"),
+        t(
+          "唯讀顯示本機 IPv4 鄰居快取。",
+          "Read the local IPv4 neighbor cache.",
+        ),
+      ],
+    ] as const,
+);
 const kind = ref("http"),
   method = ref("GET"),
   url = ref(""),
@@ -51,14 +90,14 @@ function invalidate() {
 function stop() {
   stopped = true;
   cancellation = invoke<void>("cancel").catch(() => {
-    error.value = "取消失敗";
+    error.value = t("取消失敗", "Cancellation failed");
   });
 }
 async function execute() {
   if (busy.value) return;
   invalidate();
   if (!isTauri()) {
-    error.value = "請在桌面版使用";
+    error.value = t("請在桌面版使用", "Open the desktop app");
     return;
   }
   busy.value = true;
@@ -80,14 +119,16 @@ async function execute() {
       input,
       seconds: seconds.value,
     });
-    result.value = response || "沒有資料";
+    result.value = response || t("沒有資料", "No data");
   } catch (e) {
-    error.value = String(e);
+    error.value = diagnosticText(String(e));
   } finally {
     if (stopped) {
       await cancellation;
       result.value = "";
-      error.value = error.value.includes("取消失敗") ? error.value : "已取消";
+      error.value = error.value.includes(t("取消失敗", "Cancellation failed"))
+        ? error.value
+        : t("已取消", "Cancelled");
     }
     busy.value = false;
     emit("busy", false);
@@ -97,12 +138,14 @@ async function execute() {
 <template>
   <form @submit.prevent="execute" @input="invalidate" autocomplete="off">
     <label
-      >工具<select v-model="kind" :disabled="busy" @change="clear">
+      >{{ t("工具", "Tool")
+      }}<select v-model="kind" :disabled="busy" @change="clear">
         <option v-for="[key, name] in tools" :value="key">{{ name }}</option>
       </select></label
     >
     <label v-if="kind === 'http'"
-      >方法<select v-model="method" :disabled="busy">
+      >{{ t("方法", "Method")
+      }}<select v-model="method" :disabled="busy">
         <option
           v-for="name in [
             'GET',
@@ -119,7 +162,8 @@ async function execute() {
       </select></label
     >
     <label v-if="network" class="endpoint"
-      >網址<input
+      >{{ t("網址", "URL")
+      }}<input
         type="url"
         v-model="url"
         :disabled="busy"
@@ -129,7 +173,8 @@ async function execute() {
         "
     /></label>
     <label v-if="network"
-      >限時（秒）<input
+      >{{ t("限時（秒）", "Timeout (s)")
+      }}<input
         type="number"
         min="1"
         max="60"
@@ -139,7 +184,12 @@ async function execute() {
     /></label>
     <small>{{ tools.find((t) => t[0] === kind)?.[2] }}</small>
     <label class="wide" v-if="kind === 'http'"
-      >請求標頭（選填，每行一組）<textarea
+      >{{
+        t(
+          "請求標頭（選填，每行一組）",
+          "Request headers (optional, one per line)",
+        )
+      }}<textarea
         v-model="headers"
         rows="2"
         :disabled="busy"
@@ -148,7 +198,12 @@ async function execute() {
       />
     </label>
     <label class="wide" v-if="!local"
-      >{{ kind === "http" ? "請求本文" : kind === "ws" ? "文字訊息" : "輸入"
+      >{{
+        kind === "http"
+          ? t("請求本文", "Request body")
+          : kind === "ws"
+            ? t("文字訊息", "Text message")
+            : t("輸入", "Input")
       }}<textarea
         v-model="body"
         :rows="network ? 3 : 6"
@@ -158,16 +213,27 @@ async function execute() {
       />
     </label>
     <button v-if="!busy" class="go">
-      {{ network ? "傳送" : local ? "讀取" : "轉換" }}
+      {{
+        network
+          ? t("傳送", "Send")
+          : local
+            ? t("讀取", "Read")
+            : t("轉換", "Convert")
+      }}
     </button>
-    <button v-else type="button" class="stop" @click="stop">停止</button>
-    <button type="button" @click="clear" :disabled="busy">清除</button>
+    <button v-else type="button" class="stop" @click="stop">
+      {{ t("停止", "Stop") }}
+    </button>
+    <button type="button" @click="clear" :disabled="busy">
+      {{ t("清除", "Clear") }}
+    </button>
   </form>
   <section>
     <div class="top">
-      <b>結果</b
-      ><small role="status">{{
-        busy ? "執行中…" : error || (result ? "已完成" : "等待開始")
+      <b>{{ t("結果", "Result") }}</b><small role="status">{{
+        busy
+          ? t("執行中…", "Running…")
+          : error || (result ? t("已完成", "Done") : t("等待開始", "Ready"))
       }}</small>
     </div>
     <pre tabindex="0" v-if="result">{{ result }}</pre>
