@@ -1,6 +1,6 @@
 {
   "productName": "Network Toolkit",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "identifier": "io.github.eton7946.networktoolkit",
   "build": {
     "beforeDevCommand": "npm run dev",

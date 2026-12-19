@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0（未發佈）
+
+- 新增「服務檢查」及 CLI `--mode tcp|http|tls|all`、`--family auto|ipv4|ipv6`。自訂埠現在同時覆寫 TCP、TLS 和 HTTP(S)。
+- 同一條連線分階段計時，雙棧位址共用 TCP 期限。純 TCP 不傳送資料。TLS 使用系統信任根並顯示到期日及驗證錯誤。
+- 增加本機 CA、錯名、過期、不受信任、SNI、雙棧回退與純 TCP 測試。
+
 ## 0.1.1（未發佈）
 
 - 統一 GUI 與 CLI 診斷狀態及錯誤碼。IP 略過 DNS，HTTP 405 顯示服務可達及 HEAD 警告。

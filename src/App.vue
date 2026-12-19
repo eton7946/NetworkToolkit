@@ -24,8 +24,18 @@ type Step = {
   hint: string;
 };
 type Report = { steps: Step[]; text: string; ms: number };
-const tabs = ["一鍵診斷", "持續 Ping", "本機資訊"];
-const icons = [Globe, Radio, Plug, ShieldCheck];
+const tabs = ["一鍵診斷", "持續 Ping", "本機資訊", "服務檢查"];
+const mode = ref("tcp"),
+  family = ref("auto");
+const diagnostic = computed(() => tab.value === 0 || tab.value === 3);
+const icons: Record<string, typeof Globe> = {
+  DNS: Globe,
+  Ping: Radio,
+  TCP: Plug,
+  TLS: ShieldCheck,
+  HTTP: Globe,
+  HTTPS: Globe,
+};
 const tab = ref(0),
   target = ref(""),
   port = ref<string | number>(""),
@@ -49,12 +59,27 @@ const summary = computed(() => {
   );
 });
 const peak = computed(() => Math.max(1, ...good.value.map((s) => s.ms)));
-const idle = [
-  "解析主機位址",
-  "檢查 ICMP 回應",
-  "測試指定連接埠",
-  "檢查狀態碼與 HTTPS 憑證",
-];
+const idle: Record<string, string> = {
+  DNS: "解析主機位址",
+  Ping: "檢查 ICMP 回應",
+  TCP: "建立連線",
+  TLS: "驗證憑證與到期日",
+  HTTP: "讀取 HEAD 狀態碼",
+  HTTPS: "讀取 HEAD 狀態碼",
+};
+const stages = computed(() => {
+  if (report.value) return report.value.steps.map((s) => s.name);
+  const all = tab.value === 0,
+    web = all || mode.value === "http",
+    secure = !/^http:\/\//i.test(target.value.trim());
+  return [
+    "DNS",
+    ...(all ? ["Ping"] : []),
+    "TCP",
+    ...((web ? secure : mode.value === "tls") ? ["TLS"] : []),
+    ...(web ? [secure ? "HTTPS" : "HTTP"] : []),
+  ];
+});
 let stopped = false;
 let wake: (() => void) | undefined;
 let cancellation: Promise<void> | undefined;
@@ -88,9 +113,13 @@ async function run() {
       target: target.value.trim(),
       port: port.value !== "" ? Number(port.value) : null,
       seconds: seconds.value,
+      plan: {
+        mode: tab.value === 0 ? "all" : mode.value,
+        family: family.value,
+      },
     };
     if (stopped) return;
-    if (tab.value === 0) report.value = await invoke<Report>("diagnose", args);
+    if (diagnostic.value) report.value = await invoke<Report>("diagnose", args);
     else if (tab.value === 2) info.value = await invoke<string>("local", args);
     else
       while (!stopped) {
@@ -131,7 +160,7 @@ async function copy() {
 </script>
 <template>
   <header>
-    <strong><Activity /> Network Toolkit</strong><small>NTK　/　01</small>
+    <strong><Activity /> Network Toolkit</strong><small>NTK　/　02</small>
   </header>
   <main>
     <nav>
@@ -144,16 +173,21 @@ async function copy() {
           reset();
         "
       >
-        <component :is="[Network, Radio, Monitor][i]" />{{ name }}
+        <component :is="[Network, Radio, Monitor, Plug][i]" />{{ name }}
       </button>
     </nav>
-    <h1>{{ ["檢查網路連線", "追蹤連線品質", "檢視本機網路"][tab] }}</h1>
+    <h1>
+      {{
+        ["檢查網路連線", "追蹤連線品質", "檢視本機網路", "檢查單一服務"][tab]
+      }}
+    </h1>
     <p>
       {{
         [
-          "輸入單一主機或網址，逐項檢查連線。TCP 埠留空時沿用網址設定。",
+          "輸入單一主機或網址，逐項檢查連線。自訂埠套用至所有服務階段。",
           "每次完成後間隔一秒，顯示最近 60 筆。顯示 ping 程序耗時（含啟動），非 RTT。DNS 暫敗會重試。",
           "留空列出介面與 IP，輸入連接埠查詢本機 TCP 監聽紀錄。",
+          "TCP 只建立連線。TLS 驗證憑證後停止。HTTP(S) 依網址傳送 HEAD，裸主機預設 HTTPS。",
         ][tab]
       }}
     </p>
@@ -167,7 +201,7 @@ async function copy() {
           @input="reset"
       /></label>
       <label v-if="tab !== 1"
-        >TCP 連接埠<input
+        >連接埠<input
           type="number"
           min="1"
           max="65535"
@@ -176,18 +210,32 @@ async function copy() {
           :placeholder="tab === 2 ? '選填' : '自動'"
           @input="reset"
       /></label>
+      <label v-if="tab === 3"
+        >服務<select v-model="mode" @change="reset" :disabled="busy">
+          <option value="tcp">TCP</option>
+          <option value="http">HTTP(S)</option>
+          <option value="tls">TLS</option>
+        </select></label
+      >
+      <label v-if="diagnostic"
+        >IP 版本<select v-model="family" @change="reset" :disabled="busy">
+          <option value="auto">自動</option>
+          <option value="ipv4">IPv4</option>
+          <option value="ipv6">IPv6</option>
+        </select></label
+      >
       <label v-if="tab !== 2"
-        >每階段逾時<select v-model="seconds" :disabled="busy">
+        >每階段逾時<select v-model="seconds" @change="reset" :disabled="busy">
           <option v-for="n in [2, 5, 10, 30]" :value="n">{{ n }} 秒</option>
         </select></label
       >
       <button class="go" v-if="!busy">
-        {{ ["開始診斷", "開始監測", "查詢"][tab] }} <ArrowRight />
+        {{ ["開始診斷", "開始監測", "查詢", "開始檢查"][tab] }} <ArrowRight />
       </button>
       <button v-else type="button" class="stop" @click="stop">停止</button>
     </form>
     <p role="status" v-if="message">{{ message }}</p>
-    <section v-if="tab === 0">
+    <section v-if="diagnostic">
       <div class="top">
         <b>診斷結果</b
         ><small>{{
@@ -198,8 +246,10 @@ async function copy() {
               : "等待開始"
         }}</small>
       </div>
-      <article v-for="(name, i) in ['DNS', 'Ping', 'TCP', 'HTTP(S)']">
-        <component :is="icons[i]" /><b>{{ report?.steps[i]?.name || name }}</b>
+      <article v-for="(name, i) in stages">
+        <component :is="icons[name]" /><b>{{
+          report?.steps[i]?.name || name
+        }}</b>
         <template v-if="report?.steps[i]"
           ><div>
             {{ report.steps[i].detail
@@ -210,7 +260,13 @@ async function copy() {
           <code>{{
             report.steps[i].status === "Skipped"
               ? "—"
-              : (i === 1 ? "程序耗時 " : "") + report.steps[i].ms + " ms"
+              : (name === "Ping"
+                  ? "程序耗時 "
+                  : name === "TLS"
+                    ? "信任載入與交握 "
+                    : "") +
+                report.steps[i].ms +
+                " ms"
           }}</code>
           <span v-if="report.steps[i].status === 'Skipped'">—</span>
           <CheckCircle2
@@ -218,7 +274,7 @@ async function copy() {
             class="ok" /><AlertCircle v-else class="warn"
         /></template>
         <template v-else
-          ><span>{{ report ? "DNS 失敗，已略過" : idle[i] }}</span
+          ><span>{{ idle[name] }}</span
           ><code>—</code></template
         >
       </article>

@@ -1,10 +1,19 @@
 [package]
 name="ntk-core"
-version="0.1.1"
+version="0.2.0"
 edition="2021"
 
 [dependencies]
 tokio.workspace=true
 serde={version="1",features=["derive"]}
-reqwest={version="0.12",default-features=false,features=["native-tls"]}
+url="2"
 if-addrs="0.14"
+tokio-rustls={version="0.26",default-features=false,features=["ring","tls12"]}
+rustls-native-certs="0.8"
+x509-parser="0.18"
+hyper={version="1",features=["client","http1"]}
+hyper-util={version="0.1",features=["tokio"]}
+http-body-util="0.1"
+
+[dev-dependencies]
+rcgen="0.13"

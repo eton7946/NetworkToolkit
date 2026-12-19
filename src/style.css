@@ -180,9 +180,12 @@ i {
 .miss {
   background: #d06a28;
 }
-@media (max-width: 780px) {
+@media (max-width: 980px) {
   form {
     flex-wrap: wrap;
+  }
+  form label {
+    width: 94px;
   }
   form label:first-child {
     flex-basis: 100%;

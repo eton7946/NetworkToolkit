@@ -39,12 +39,14 @@ async fn diagnose(
     id: u32,
     target: String,
     port: Option<u16>,
+    plan: Option<ntk_core::Plan>,
     seconds: u64,
 ) -> Result<Report, String> {
     state
         .run(
             id,
-            ntk_core::diagnose(&target, port, Duration::from_secs(seconds.clamp(1, 60))),
+            plan.unwrap_or_default()
+                .run(&target, port, Duration::from_secs(seconds.clamp(1, 60))),
         )
         .await
 }

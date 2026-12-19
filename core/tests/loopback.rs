@@ -20,3 +20,30 @@ async fn reject_zero_port_before_io() {
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn cancel_pending_head_closes_socket() {
+    use ntk_core::{cancellable, Code, Mode, Plan};
+    use tokio::io::AsyncReadExt;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (signal, stop) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut prefix = [0; 4];
+        stream.read_exact(&mut prefix).await.unwrap();
+        assert_eq!(&prefix, b"HEAD");
+        signal.send(()).unwrap();
+        stream.read_to_end(&mut Vec::new()).await.unwrap();
+    });
+    let plan = Plan {
+        mode: Mode::Http,
+        ..Default::default()
+    };
+    let result = cancellable(stop, plan.run(&url, None, Duration::from_secs(5))).await;
+    assert!(matches!(result, Err(Code::Cancelled)));
+    tokio::time::timeout(Duration::from_secs(2), server)
+        .await
+        .unwrap()
+        .unwrap();
+}

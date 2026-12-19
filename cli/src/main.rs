@@ -1,11 +1,17 @@
 use clap::Parser;
-use ntk_core::{cancellable, diagnose, local, sample, Status, Window};
+use ntk_core::{cancellable, local, sample, Family, Mode, Plan, Status, Window};
 use std::time::Duration;
 #[derive(Parser)]
 #[command(version, about = "單一主機診斷 · Ctrl+C 取消")]
 struct Args {
     #[arg(required_unless_present = "local", conflicts_with = "local")]
     target: Option<String>,
+    /// all / tcp / http (HTTP or HTTPS) / tls
+    #[arg(long, conflicts_with_all=["watch","local"])]
+    mode: Option<Mode>,
+    /// auto / ipv4 / ipv6
+    #[arg(long, conflicts_with_all=["watch","local"])]
+    family: Option<Family>,
     #[arg(short,long,value_parser=clap::value_parser!(u16).range(1..))]
     port: Option<u16>,
     #[arg(long,value_parser=clap::value_parser!(u64).range(1..=60),default_value="5")]
@@ -44,7 +50,12 @@ async fn run(a: Args) -> Result<bool, String> {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }
-    let r = diagnose(&host, a.port, limit).await?;
+    let r = Plan {
+        mode: a.mode.unwrap_or_default(),
+        family: a.family.unwrap_or_default(),
+    }
+    .run(&host, a.port, limit)
+    .await?;
     if a.redact {
         print!("{}", r.text)
     } else {

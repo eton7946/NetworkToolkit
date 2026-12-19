@@ -1,7 +1,9 @@
 mod platform;
 pub use platform::local;
-use reqwest::{redirect::Policy, Client, Url};
+use url::Url;
+mod service;
 use serde::Serialize;
+pub use service::{Family, Mode, Plan};
 use std::{
     future::Future,
     io::ErrorKind,
@@ -26,6 +28,15 @@ pub enum Status {
 pub enum Code {
     Ok,
     LiteralIp,
+    NoAddress,
+    Blocked,
+    Expired,
+    NotYetValid,
+    NameMismatch,
+    Untrusted,
+    InvalidCertificate,
+    TlsFailed,
+    TrustStore,
     DnsFailed,
     DnsRequired,
     Refused,
@@ -44,7 +55,7 @@ impl Code {
     fn status(self) -> Status {
         match self {
             Self::Ok => Status::Passed,
-            Self::LiteralIp | Self::DnsRequired => Status::Skipped,
+            Self::Blocked | Self::LiteralIp | Self::DnsRequired => Status::Skipped,
             Self::HeadUnsupported => Status::Warning,
             Self::Cancelled => Status::Cancelled,
             _ => Status::Failed,
@@ -55,6 +66,15 @@ impl Code {
             Self::Ok => "成功",
             Self::LiteralIp => "直接使用 IP，略過 DNS",
             Self::DnsRequired => "DNS 失敗，已略過",
+            Self::NoAddress => "沒有符合所選 IP 版本的位址",
+            Self::Blocked => "前置連線失敗，已略過",
+            Self::Expired => "憑證已過期",
+            Self::NotYetValid => "憑證尚未生效",
+            Self::NameMismatch => "憑證名稱不符",
+            Self::Untrusted => "憑證簽發者不受信任",
+            Self::InvalidCertificate => "憑證驗證失敗",
+            Self::TlsFailed => "TLS 交握失敗",
+            Self::TrustStore => "無法載入系統信任根",
             Self::DnsFailed => "無法解析主機",
             Self::Refused => "連線遭拒",
             Self::Timeout => "逾時",
@@ -63,7 +83,7 @@ impl Code {
             Self::ToolFailed => "系統工具執行失敗",
             Self::NoReply => "未收到回應",
             Self::ConnectFailed => "連線失敗",
-            Self::RequestFailed => "HTTP 或 TLS 請求失敗",
+            Self::RequestFailed => "HTTP 請求失敗",
             Self::HeadUnsupported => "服務可達，拒絕 HEAD",
             Self::HttpError => "服務可達，HTTP 狀態異常",
             Self::Cancelled => "已取消",
@@ -117,6 +137,7 @@ impl Step {
         };
         let timing = match self.status {
             Status::Skipped => "—".into(),
+            _ if self.name == "TLS" => format!("信任載入與交握 {} ms", self.ms),
             _ if self.name == "Ping" => format!("程序耗時 {} ms", self.ms),
             _ => format!("{} ms", self.ms),
         };
@@ -253,104 +274,8 @@ pub async fn sample(input: &str, limit: Duration) -> Result<Step, String> {
     Ok(sample_with(&host, limit, resolve(&host), ping).await)
 }
 
-fn request_error(error: reqwest::Error) -> Code {
-    use std::error::Error;
-    if error.is_timeout() {
-        return Code::Timeout;
-    }
-    let mut source = error.source();
-    while let Some(e) = source {
-        if let Some(io) = e.downcast_ref::<std::io::Error>() {
-            let code = Code::io(io.kind(), Code::RequestFailed);
-            if code != Code::RequestFailed {
-                return code;
-            }
-        }
-        source = e.source();
-    }
-    Code::RequestFailed
-}
 pub async fn diagnose(input: &str, port: Option<u16>, limit: Duration) -> Result<Report, String> {
-    let (url, host) = parse(input)?;
-    let web = url.port_or_known_default().unwrap();
-    let port = port.unwrap_or(web);
-    if port == 0 {
-        return Err("連接埠須介於 1–65535".into());
-    }
-    let start = Instant::now();
-    let (dns, address) = address(&host, limit, resolve(&host)).await;
-    let protocol = if url.scheme() == "https" {
-        "HTTPS"
-    } else {
-        "HTTP"
-    };
-    let mut steps = vec![dns];
-    if let Some(ip) = address {
-        let tcp = stage(
-            limit,
-            "TCP",
-            "確認服務正在監聽及防火牆允許連線",
-            async {
-                TcpStream::connect((ip, port))
-                    .await
-                    .map(|_| format!("已連線 · {port}"))
-                    .map_err(|e| Code::io(e.kind(), Code::ConnectFailed))
-            },
-        );
-        let secure = url.scheme() == "https";
-        let mut status = None;
-        let http = stage(
-            limit,
-            protocol,
-            "檢查網址、服務權限、系統時間及憑證信任鏈",
-            async {
-                let client = Client::builder()
-                    .no_proxy()
-                    .redirect(Policy::none())
-                    .resolve(&host, (ip, web).into())
-                    .build()
-                    .map_err(|_| Code::RequestFailed)?;
-                let res = client.head(url).send().await.map_err(request_error)?;
-                status = Some(res.status().as_u16());
-                Ok(format!(
-                    "服務可達 · HEAD {} · {web} · {}",
-                    res.status().as_u16(),
-                    if secure { "憑證通過" } else { "未加密" }
-                ))
-            },
-        );
-        let (p, mut t, mut h) = tokio::join!(ping(ip, limit), tcp, http);
-        if t.status == Status::Failed {
-            t.detail += &format!(" · {port}");
-        }
-        h.http_status = status;
-        if let Some(n @ 400..=599) = status {
-            h.code = if n == 405 {
-                Code::HeadUnsupported
-            } else {
-                Code::HttpError
-            };
-            h.status = h.code.status();
-            h.hint = if n == 405 {
-                "不支援 HEAD，未重試 GET"
-            } else {
-                "檢查網址、服務權限與伺服器狀態"
-            };
-        }
-        steps.extend([p, t, h]);
-    } else {
-        steps.extend(["Ping", "TCP", protocol].map(|name| Step::new(name, Code::DnsRequired, 0)));
-    }
-    let mut text = String::from("Network Toolkit · 匿名診斷\n");
-    for s in &steps {
-        text += &s.line(true);
-        text.push('\n');
-    }
-    Ok(Report {
-        steps,
-        text,
-        ms: start.elapsed().as_millis(),
-    })
+    Plan::default().run(input, port, limit).await
 }
 
 #[cfg(test)]
@@ -368,13 +293,9 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
-            for _ in 0..2 {
-                let (mut stream, _) = listener.accept().await.unwrap();
-                tokio::spawn(async move {
-                    if stream.read(&mut [0; 1024]).await.unwrap() > 0 {
-                        stream.write_all(response).await.unwrap();
-                    }
-                });
+            let (mut stream, _) = listener.accept().await.unwrap();
+            if stream.read(&mut [0; 1024]).await.unwrap() > 0 {
+                stream.write_all(response).await.unwrap();
             }
         });
         let r = diagnose(
