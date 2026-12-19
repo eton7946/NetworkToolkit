@@ -1,6 +1,6 @@
 pub mod paths;
 mod platform;
-pub use platform::{connections, local};
+pub use platform::{connections, local, traffic, Traffic};
 mod cidr;
 mod monitor;
 pub use cidr::cidr;
@@ -405,4 +405,19 @@ mod tests {
         assert_eq!(stage(limit, "Ping", "", job()).await.code, Code::Timeout);
         assert!(lock.try_lock().is_ok());
     }
+}
+
+/// Persist origins only. Request paths and queries can contain credentials.
+pub fn service_origin(input: &str, port: Option<u16>) -> Result<String, String> {
+    let (mut url, _) = parse(input)?;
+    if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
+        return Err("收藏只接受主機或網站根目錄，不可含路徑、查詢或片段".into());
+    }
+    if let Some(p) = port {
+        if p == 0 {
+            return Err("連接埠不可為零".into());
+        }
+        url.set_port(Some(p)).map_err(|_| "連接埠格式錯誤")?;
+    }
+    Ok(url.origin().ascii_serialization())
 }

@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod history;
 use ntk_core::{cancellable, Report, Window};
 use std::{future::Future, time::Duration};
+use tauri::Manager;
 use tokio::sync::watch;
 
 struct Session {
@@ -108,13 +110,66 @@ async fn path_check(
         })
         .await
 }
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::{menu::MenuBuilder, tray::TrayIconBuilder};
+    let menu = MenuBuilder::new(app)
+        .text("show", "開啟 Network Toolkit")
+        .text("hide", "隱藏視窗")
+        .text("quit", "結束")
+        .build()?;
+    TrayIconBuilder::new()
+        .icon(tauri::include_image!("icons/icon.png"))
+        .tooltip("Network Toolkit")
+        .menu(&menu)
+        .on_menu_event(|app, event| {
+            if event.id().as_ref() == "quit" {
+                app.exit(0);
+                return;
+            }
+            if let Some(w) = app.get_webview_window("main") {
+                match event.id().as_ref() {
+                    "show" => {
+                        let _ = w.show();
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
+                    }
+                    "hide" => {
+                        let _ = w.hide();
+                    }
+                    _ => (),
+                }
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            if setup_tray(app).is_err() {
+                eprintln!("系統匣無法使用")
+            }
+            Ok(())
+        })
         .manage(Session {
             generation: watch::channel(0).0,
         })
         .invoke_handler(tauri::generate_handler![
-            begin, diagnose, monitor, cancel, local, cidr, path_check
+            begin,
+            diagnose,
+            monitor,
+            cancel,
+            local,
+            cidr,
+            path_check,
+            history::list_services,
+            history::save_service,
+            history::remove_service,
+            history::service_history,
+            history::follow,
+            history::traffic,
+            history::export_history
         ])
         .run(tauri::generate_context!())
         .expect("啟動失敗");

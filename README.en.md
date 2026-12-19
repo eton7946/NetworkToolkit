@@ -1,4 +1,4 @@
-# Network Toolkit v0.4.0
+# Network Toolkit v0.5.0
 
 [繁體中文](README.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
@@ -20,9 +20,14 @@ cargo run -p ntk -- --cidr 2001:db8::1/127
 cargo run -p ntk -- example.com --dns A --servers 127.0.0.1,127.0.0.2 --redact
 cargo run -p ntk -- 127.0.0.1 --dns PTR
 cargo run -p ntk -- 127.0.0.1 --trace --timeout 30 --redact
+cargo run -p ntk -- --traffic
 npm ci
 npm run tauri -- dev
 ```
+
+The desktop 服務監控 tab saves TCP, TLS or HTTP(S) origins, modes and intervals in an unencrypted services.sqlite3 database under the app local data directory. Credentials, non-root paths, queries and fragments are rejected. Start one favorite manually. Each stage has a five-second timeout. The interval after completion is 5–3600 seconds. Availability counts checks without a Failed step among the latest 1,000 completed runs. A 405 warning counts as reachable. Unfinished checks are excluded. Deleting a favorite removes its history.
+
+Opt in to notifications on changes. Use the tray menu to hide, reopen or quit. Monitoring continues while hidden and stops on exit. Tray and notification availability depend on the OS and permissions. CSV, JSON and HTML exports in the same directory contain only Unix seconds, success, elapsed milliseconds and HTTP status. Manage exported files separately. Active interfaces show cumulative RX/TX bytes every three seconds. `--traffic` takes a single snapshot. Counters may reset or wrap.
 
 DNS supports A, AAAA, NS, MX, CNAME, SOA, SRV, TXT and reverse PTR with TTL in seconds. The default is the first resolver from an active interface. Specify up to two IPs or socket addresses. Queries use plaintext UDP with TCP retry on truncation. Trace uses tracert or traceroute (traceroute6 for macOS IPv6), with 20 hops and an overall timeout that discards partial output. Redaction hides answers and addresses from display. Resolvers still receive queries.
 

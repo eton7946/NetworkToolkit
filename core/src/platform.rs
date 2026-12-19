@@ -245,3 +245,29 @@ mod tests {
         );
     }
 }
+
+#[derive(serde::Serialize)]
+pub struct Traffic {
+    pub name: String,
+    pub rx: String,
+    pub tx: String,
+}
+
+pub async fn traffic() -> Result<Vec<Traffic>, String> {
+    tokio::task::spawn_blocking(|| {
+        netdev::get_interfaces()
+            .into_iter()
+            .filter(|i| i.is_up())
+            .filter_map(|i| {
+                let s = i.stats?;
+                Some(Traffic {
+                    name: i.friendly_name.unwrap_or(i.name),
+                    rx: s.rx_bytes.to_string(),
+                    tx: s.tx_bytes.to_string(),
+                })
+            })
+            .collect()
+    })
+    .await
+    .map_err(|_| "無法讀取介面流量".into())
+}

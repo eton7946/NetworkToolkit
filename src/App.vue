@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HistoryPanel from "./History.vue";
 import { ref, computed } from "vue";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import {
@@ -34,6 +35,7 @@ const tabs = [
   "服務檢查",
   "CIDR",
   "DNS 與路徑",
+  "服務監控",
 ];
 const kind = ref("A"),
   servers = ref(""),
@@ -206,7 +208,7 @@ async function copy() {
 </script>
 <template>
   <header>
-    <strong><Activity /> Network Toolkit</strong><small>NTK　/　04</small>
+    <strong><Activity /> Network Toolkit</strong><small>NTK　/　05</small>
   </header>
   <main>
     <nav>
@@ -220,7 +222,7 @@ async function copy() {
         "
       >
         <component
-          :is="[Network, Radio, Monitor, Plug, Calculator, Globe][i]"
+          :is="[Network, Radio, Monitor, Plug, Calculator, Globe, Activity][i]"
         />{{ name }}
       </button>
     </nav>
@@ -233,6 +235,7 @@ async function copy() {
           "檢查單一服務",
           "離線 CIDR 計算",
           "DNS 記錄與路由追蹤",
+          "服務監控與歷史",
         ][tab]
       }}
     </h1>
@@ -245,10 +248,12 @@ async function copy() {
           "TCP 只建立連線。TLS 驗證憑證後停止。HTTP(S) 依網址傳送 HEAD，裸主機預設 HTTPS。",
           "輸入 IPv4 或 IPv6 位址及前綴長度。計算在本機完成，不發送網路請求。",
           "查詢單一網域，PTR 請輸入 IP。留空使用系統介面的 DNS，或用逗號分隔兩個解析器 IP。路由追蹤限 20 跳。",
+          "收藏會在本機保存服務位址。手動啟動後才會定期檢查，系統匣可隱藏視窗。通知只在狀態改變時傳送。",
         ][tab]
       }}
     </p>
-    <form v-if="tab === 4" @submit.prevent="run">
+    <HistoryPanel v-if="tab === 6" @busy="busy = $event" />
+    <form v-else-if="tab === 4" @submit.prevent="run">
       <label
         >位址與前綴<input
           v-model="input"

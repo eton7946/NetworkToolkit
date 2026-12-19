@@ -4,7 +4,7 @@ use std::time::Duration;
 #[derive(Parser)]
 #[command(version, about = "單一主機診斷 · Ctrl+C 取消")]
 struct Args {
-    #[arg(required_unless_present_any=["local","cidr","connections"], conflicts_with_all=["local","cidr","connections"])]
+    #[arg(required_unless_present_any=["local","cidr","connections","traffic"], conflicts_with_all=["local","cidr","connections","traffic"])]
     target: Option<String>,
     /// A, AAAA, MX, NS, TXT, CNAME, SOA, SRV, PTR
     #[arg(long,requires="target",conflicts_with_all=["watch","mode","family","port","trace","strict"])]
@@ -15,6 +15,9 @@ struct Args {
     /// 單一目標路由追蹤
     #[arg(long,requires="target",conflicts_with_all=["watch","mode","family","port","strict"])]
     trace: bool,
+    /// 介面累積接收與傳送位元組
+    #[arg(long, conflicts_with_all=["local","cidr","connections","mode","family","port","watch","strict","redact"])]
+    traffic: bool,
     /// 離線 CIDR 計算
     #[arg(long,conflicts_with_all=["connections","local","watch","redact","strict","port","mode","family"])]
     cidr: Option<String>,
@@ -42,6 +45,16 @@ struct Args {
     strict: bool,
 }
 async fn run(a: Args) -> Result<bool, String> {
+    if a.traffic {
+        let rows = ntk_core::traffic().await?;
+        if rows.is_empty() {
+            return Err("無可用流量計數器".into());
+        }
+        for i in rows {
+            println!("{} · RX {} B · TX {} B", i.name, i.rx, i.tx)
+        }
+        return Ok(true);
+    }
     if let Some(input) = a.cidr {
         println!("{}", ntk_core::cidr(&input)?);
         return Ok(true);
