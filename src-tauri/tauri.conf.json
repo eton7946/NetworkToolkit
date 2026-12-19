@@ -1,0 +1,28 @@
+{
+  "productName": "Network Toolkit",
+  "version": "0.1.0",
+  "identifier": "io.github.eton7946.networktoolkit",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Network Toolkit",
+        "width": 1080,
+        "height": 800,
+        "minWidth": 660,
+        "minHeight": 540
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}

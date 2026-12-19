@@ -1,0 +1,11 @@
+[workspace]
+resolver="2"
+members=["core","cli","src-tauri"]
+default-members=["core","cli"]
+
+[workspace.dependencies]
+tokio={version="1",features=["full"]}
+ntk-core={path="core"}
+
+[profile.dev]
+debug=0
