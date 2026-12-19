@@ -1,5 +1,10 @@
 mod platform;
-pub use platform::local;
+pub use platform::{connections, local};
+mod cidr;
+mod monitor;
+pub use cidr::cidr;
+use monitor::ping;
+pub use monitor::{monitor, Window};
 use url::Url;
 mod service;
 use serde::Serialize;
@@ -112,6 +117,8 @@ pub struct Step {
     pub name: &'static str,
     pub status: Status,
     pub code: Code,
+    pub rtt_ms: Option<f64>,
+    pub fallback: bool,
     pub http_status: Option<u16>,
     pub ms: u128,
     pub detail: String,
@@ -123,6 +130,8 @@ impl Step {
             name,
             code,
             status: code.status(),
+            rtt_ms: None,
+            fallback: false,
             http_status: None,
             ms,
             detail: code.message().into(),
@@ -135,37 +144,23 @@ impl Step {
         } else {
             &self.detail
         };
-        let timing = match self.status {
-            Status::Skipped => "—".into(),
-            _ if self.name == "TLS" => format!("信任載入與交握 {} ms", self.ms),
-            _ if self.name == "Ping" => format!("程序耗時 {} ms", self.ms),
-            _ => format!("{} ms", self.ms),
-        };
+        let timing = self.timing();
         format!(
             "{} {:?} [{:?}] {} {} {}",
             self.name, self.status, self.code, timing, detail, self.hint
         )
     }
-}
-#[derive(Default, Serialize, Debug, Clone)]
-pub struct Window {
-    pub samples: std::collections::VecDeque<Step>,
-    pub passed: usize,
-    pub average_ms: Option<u128>,
-}
-impl Window {
-    pub fn record(&mut self, step: Step) {
-        if self.samples.len() == 60 {
-            self.samples.pop_front();
+    pub fn timing(&self) -> String {
+        match self.status {
+            Status::Skipped => "—".into(),
+            _ if self.name == "TLS" => format!("信任載入與交握 {} ms", self.ms),
+            _ if self.fallback => format!("程序耗時 {} ms", self.ms),
+            _ if self.name == "Ping" => self.rtt_ms.map_or_else(
+                || format!("等待 {} ms", self.ms),
+                |r| format!("RTT {r:.3} ms"),
+            ),
+            _ => format!("{} ms", self.ms),
         }
-        self.samples.push_back(step);
-        let times = self
-            .samples
-            .iter()
-            .filter(|s| s.status == Status::Passed)
-            .map(|s| s.ms);
-        self.passed = times.clone().count();
-        self.average_ms = times.sum::<u128>().checked_div(self.passed as u128);
     }
 }
 
@@ -259,15 +254,6 @@ async fn sample_with(
         Some(ip) => echo(ip, limit).await,
         None => dns,
     }
-}
-async fn ping(ip: IpAddr, limit: Duration) -> Step {
-    stage(
-        limit,
-        "Ping",
-        "可能封鎖 ICMP，請參考 TCP 結果並確認已安裝 ping",
-        platform::echo(ip),
-    )
-    .await
 }
 pub async fn sample(input: &str, limit: Duration) -> Result<Step, String> {
     let (_, host) = parse(input)?;
@@ -371,7 +357,10 @@ mod tests {
         let mut window = Window::default();
         assert_eq!(window.average_ms, None);
         let limit = Duration::from_millis(5);
-        let echo = async |_: IpAddr, _: Duration| Step::new("Ping", Code::Ok, 7);
+        let echo = async |_: IpAddr, _: Duration| Step {
+            fallback: true,
+            ..Step::new("Ping", Code::Ok, 7)
+        };
         window.record(sample_with("local.test", limit, async { Err(Code::DnsFailed) }, echo).await);
         window.record(sample_with("local.test", limit, std::future::pending(), echo).await);
         assert_eq!(window.samples[0].code, Code::DnsFailed);

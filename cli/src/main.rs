@@ -1,11 +1,17 @@
 use clap::Parser;
-use ntk_core::{cancellable, local, sample, Family, Mode, Plan, Status, Window};
+use ntk_core::{cancellable, local, monitor, Family, Mode, Plan, Status};
 use std::time::Duration;
 #[derive(Parser)]
 #[command(version, about = "單一主機診斷 · Ctrl+C 取消")]
 struct Args {
-    #[arg(required_unless_present = "local", conflicts_with = "local")]
+    #[arg(required_unless_present_any=["local","cidr","connections"], conflicts_with_all=["local","cidr","connections"])]
     target: Option<String>,
+    /// 離線 CIDR 計算
+    #[arg(long,conflicts_with_all=["connections","local","watch","redact","strict","port","mode","family"])]
+    cidr: Option<String>,
+    /// 本機 TCP 連線與監聽，可依本機埠篩選
+    #[arg(long,conflicts_with_all=["watch","redact","strict","mode","family"])]
+    connections: bool,
     /// all / tcp / http (HTTP or HTTPS) / tls
     #[arg(long, conflicts_with_all=["watch","local"])]
     mode: Option<Mode>,
@@ -27,28 +33,38 @@ struct Args {
     strict: bool,
 }
 async fn run(a: Args) -> Result<bool, String> {
+    if let Some(input) = a.cidr {
+        println!("{}", ntk_core::cidr(&input)?);
+        return Ok(true);
+    }
+    if a.connections {
+        println!("{}", ntk_core::connections(a.port, false).await?);
+        return Ok(true);
+    }
     let Some(host) = a.target else {
         println!("{}", local(a.port).await?);
         return Ok(true);
     };
     let limit = Duration::from_secs(a.timeout);
     if a.watch {
-        let mut window = Window::default();
-        loop {
-            let step = sample(&host, limit).await?;
-            let line = step.line(false);
-            window.record(step);
-            let average = window
-                .average_ms
-                .map(|n| format!("{n} ms"))
-                .unwrap_or_else(|| "—".into());
+        monitor(&host, limit, |window| {
+            let step = window.samples.back().unwrap();
+            let metrics = if let Some(r) = &window.rtt {
+                let jitter = r.jitter.map(|n| format!("{n:.3}")).unwrap_or_else(||"—".into());
+                format!(
+                    "RTT ({} 筆) 最小 {:.3} 平均 {:.3} 最大 {:.3} P50 {:.3} P95 {:.3} 抖動 {jitter} ms",
+                    r.count, r.min, r.mean, r.max, r.p50, r.p95
+                )
+            } else {
+                "RTT —".into()
+            };
             println!(
-                "{line} · 最近成功 {}/{} · 平均程序耗時 {average}",
-                window.passed,
-                window.samples.len()
+                "{} · 最近成功 {}/{} · 失敗 {:.1}% · {metrics} [{}]",
+                step.line(false), window.passed, window.samples.len(), window.failure_pct, window.chart()
             );
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
+            Ok(())
+        }).await?;
+        return Ok(true);
     }
     let r = Plan {
         mode: a.mode.unwrap_or_default(),

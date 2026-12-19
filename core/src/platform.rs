@@ -77,58 +77,146 @@ pub async fn echo(ip: IpAddr) -> Result<String, Code> {
 }
 
 pub async fn local(port: Option<u16>) -> Result<String, String> {
-    if let Some(port) = port {
-        let (name, args): (&str, &[&str]) = if cfg!(windows) {
-            ("netstat", &["-ano", "-p", "tcp"])
-        } else if cfg!(target_os = "macos") {
-            ("netstat", &["-an", "-p", "tcp"])
-        } else {
-            ("ss", &["-lntH"])
-        };
-        let out = tokio::time::timeout(Duration::from_secs(5), command(name).args(args).output())
-            .await
-            .map_err(|_| "[Timeout] 查詢逾時")?
-            .map_err(|e| {
-                let code = Code::io(e.kind(), Code::ToolFailed);
-                format!("[{code:?}] {name} {}", code.message())
-            })?;
-        if !out.status.success() {
-            return Err(format!("[ToolFailed] {name} 查詢失敗"));
-        }
-        let index = if cfg!(windows) { 1 } else { 3 };
-        let suffix = format!(
-            "{}{port}",
-            if cfg!(target_os = "macos") { '.' } else { ':' }
-        );
-        let text = String::from_utf8_lossy(&out.stdout);
-        let rows = text
-            .lines()
-            .filter(|line| {
-                (name == "ss" || line.contains("LISTEN"))
-                    && line
-                        .split_whitespace()
-                        .nth(index)
-                        .is_some_and(|v| v.ends_with(&suffix))
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        return Ok(if rows.is_empty() {
-            format!("找不到 TCP {port} 監聽紀錄")
-        } else {
-            rows
-        });
+    if port.is_some() {
+        return connections(port, true).await;
     }
-    let interfaces = if_addrs::get_if_addrs().map_err(|_| "無法讀取網路介面")?;
-    Ok(interfaces
-        .iter()
-        .map(|i| format!("{}    {}", i.name, i.ip()))
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio::task::spawn_blocking(interfaces),
+    )
+    .await
+    .map_err(|_| "[Timeout] 讀取介面逾時")?
+    .map_err(|_| "無法讀取介面")?
+}
+
+fn list<T: ToString>(items: impl IntoIterator<Item = T>) -> String {
+    let values = items.into_iter().map(|v| v.to_string()).collect::<Vec<_>>();
+    if values.is_empty() {
+        "未提供".into()
+    } else {
+        values.join(", ")
+    }
+}
+
+fn interfaces() -> Result<String, String> {
+    let mut rows = vec![];
+    for iface in netdev::get_interfaces() {
+        let addresses = iface.ip_addrs_with_prefix();
+        if addresses.is_empty() {
+            continue;
+        }
+        let name = iface.friendly_name.as_ref().unwrap_or(&iface.name);
+        let gateway = iface
+            .gateway
+            .as_ref()
+            .map(|gw| {
+                list(
+                    gw.ipv4
+                        .iter()
+                        .map(ToString::to_string)
+                        .chain(gw.ipv6.iter().map(ToString::to_string)),
+                )
+            })
+            .unwrap_or_else(|| "未提供".into());
+        rows.push(format!(
+            "{name} · {}\nIP   {}\n閘道 {gateway}\nDNS  {}",
+            if iface.is_up() {
+                "已啟用"
+            } else {
+                "未啟用"
+            },
+            list(addresses),
+            list(&iface.dns_servers)
+        ));
+    }
+    if rows.is_empty() {
+        return Err("無法讀取網路介面".into());
+    }
+    Ok(rows.join("\n\n"))
+}
+
+#[derive(Clone, Copy)]
+enum Format {
+    Windows,
+    Mac,
+    Linux,
+}
+fn matches_row(line: &str, format: Format, port: Option<u16>, listeners: bool) -> bool {
+    let fields: Vec<_> = line.split_whitespace().collect();
+    let (address, state, sep) = match format {
+        Format::Windows if fields.first() == Some(&"TCP") => (1, 3, ':'),
+        Format::Mac if fields.first().is_some_and(|s| s.starts_with("tcp")) => (3, 5, '.'),
+        Format::Linux => (3, 0, ':'),
+        _ => return false,
+    };
+    let Some(local) = fields
+        .get(address)
+        .and_then(|s| s.rsplit_once(sep))
+        .and_then(|(_, p)| p.parse::<u16>().ok())
+    else {
+        return false;
+    };
+    port.is_none_or(|p| p == local)
+        && (!listeners || matches!(fields.get(state), Some(&"LISTEN" | &"LISTENING")))
+}
+
+pub async fn connections(port: Option<u16>, listeners: bool) -> Result<String, String> {
+    if port == Some(0) {
+        return Err("連接埠須介於 1–65535".into());
+    }
+    let (name, args, format): (&str, &[&str], Format) = if cfg!(windows) {
+        ("netstat", &["-ano"], Format::Windows)
+    } else if cfg!(target_os = "macos") {
+        ("netstat", &["-an", "-p", "tcp"], Format::Mac)
+    } else {
+        ("ss", &["-antH"], Format::Linux)
+    };
+    let out = tokio::time::timeout(Duration::from_secs(5), command(name).args(args).output())
+        .await
+        .map_err(|_| "[Timeout] 查詢逾時")?
+        .map_err(|e| {
+            let code = Code::io(e.kind(), Code::ToolFailed);
+            format!("[{code:?}] {name} {}", code.message())
+        })?;
+    if !out.status.success() {
+        return Err(format!("[ToolFailed] {name} 查詢失敗"));
+    }
+
+    let text = String::from_utf8_lossy(&out.stdout);
+    let rows = text
+        .lines()
+        .filter(|line| matches_row(line, format, port, listeners))
         .collect::<Vec<_>>()
-        .join("\n"))
+        .join("\n");
+    if rows.is_empty() {
+        Ok(format!(
+            "找不到 TCP {} {}紀錄",
+            port.map(|p| p.to_string()).unwrap_or_default(),
+            if listeners { "監聽" } else { "連線" }
+        ))
+    } else {
+        Ok(rows)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exact_local_endpoint() {
+        for (format, line) in [
+            (Format::Windows, "TCP [::]:8080 [::]:0 LISTENING 123"),
+            (Format::Mac, "tcp6 0 0 *.8080 *.* LISTEN"),
+            (Format::Linux, "LISTEN 0 0 [::]:8080 [::]:*"),
+        ] {
+            assert!(matches_row(line, format, Some(8080), true));
+            assert!(!matches_row(line, format, Some(80), false));
+        }
+        let line = "TCP 127.0.0.1:45321 127.0.0.1:80 ESTABLISHED 12";
+        assert!(!matches_row(line, Format::Windows, Some(80), false));
+        assert!(!matches_row(line, Format::Windows, None, true));
+        assert!(matches_row(line, Format::Windows, None, false));
+    }
     #[test]
     fn localized_ping() {
         assert_eq!(

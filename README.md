@@ -1,4 +1,4 @@
-# Network Toolkit v0.2.0
+# Network Toolkit v0.3.0
 
 [English](README.en.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
@@ -16,6 +16,9 @@ cargo run -p ntk -- example.com --mode tls --timeout 5
 cargo run -p ntk -- localhost --watch
 cargo run -p ntk -- --local
 cargo run -p ntk -- --local --port 8080
+cargo run -p ntk -- --connections --port 8080
+cargo run -p ntk -- --cidr 192.0.2.1/31
+cargo run -p ntk -- --cidr 2001:db8::1/127
 npm ci
 npm run tauri -- dev
 ```
@@ -26,11 +29,14 @@ npm run tauri -- dev
 
 - 預設 `--mode all` 為一鍵診斷。服務檢查提供 `tcp`（只建立 TCP，不傳資料）、`tls`（直接 TLS，驗證後結束）和 `http`（依網址執行 HTTP 或 HTTPS HEAD）。裸主機預設 HTTPS。所有階段使用同一埠，依序採用 `--port`、網址埠、協定預設值（HTTPS 443、HTTP 80）。服務選項不適用於監測與本機查詢。
 - `--family auto` 將系統解析結果去重，IPv4 優先並與 IPv6 交錯。TCP 按剩餘位址數平分剩餘期限，連線成功後沿用該連線，不因 TLS 或 HTTP 失敗重試。`ipv4`、`ipv6` 限定單一版本。IP 直接輸入會略過解析，版本不符回報 NoAddress。
-- DNS、TCP、TLS（含系統信任根載入、交握及驗證）、HTTP（送出 HEAD 至收到回應標頭）分別限時與計時。一鍵診斷於 TCP 嘗試後對選定位址執行 Ping（連線失敗則用首個位址），與後續檢查並行。總時間為實際經過時間。系統解析或憑證載入可能在取消後才結束。Ping 顯示系統程序耗時，包含啟動時間。ICMP 可能被阻擋。
+- DNS、TCP、TLS（含系統信任根載入、交握及驗證）、HTTP（送出 HEAD 至收到回應標頭）分別限時與計時。一鍵診斷於 TCP 嘗試後對選定位址執行 Ping（連線失敗則用首個位址），與後續檢查並行。總時間為實際經過時間。系統解析或憑證載入可能在取消後才結束。Ping 優先使用原生 ICMP。ICMP 可能被阻擋。
 - rustls 使用系統信任根、原主機名稱與 SNI，IP 依 IP 憑證驗證。成功顯示葉憑證到期日。Expired、NotYetValid、NameMismatch、Untrusted 分別代表過期、尚未生效、名稱不符與簽發者不受信任。HTTP/1.1 直連，不跟隨轉址。405 為警告，不重試 GET，其餘 4xx、5xx 標為失敗。前置階段失敗會略過相依檢查。
 - 本機監聽查詢使用 Windows/macOS netstat 或 Linux ss，僅支援 TCP。介面及監聽資料不包含在匿名報告。
 - 直接使用 IP 和 DNS 失敗後未執行的步驟標為 Skipped，不列入通過率。失敗可依 Refused、Timeout、PermissionDenied、ToolMissing 或 NoReply 等代碼判讀。系統工具的語系與輸出格式可能影響權限及回應判斷。
-- 持續 Ping 和 `--watch` 都在每筆完成後等一秒再試。最近 60 筆已完成樣本含 DNS 暫敗及逾時，取消不計入；平均只計成功的 Ping 程序耗時，取整毫秒，無成功時顯示「—」。
+- 持續 Ping 和 `--watch` 共用 Rust 排程，每筆完成後等一秒。最近 60 筆包含 DNS 暫敗及逾時，取消不計。失敗率含 DNS 失敗。Windows 原生 ICMP 為整毫秒（回環可能為 0）；Linux、macOS 使用 ICMP socket。權限不足或原生工具不可用時改用系統 ping，明示含啟動時間的程序耗時，排除於 RTT 統計。Windows 底層 ICMP 可能在取消後才結束。
+- RTT 顯示成功原生樣本的最小、平均、最大、最近秩 P50／P95，以及依時間順序相鄰有效 RTT 差值絕對值的平均（抖動）。CLI 圖表由左至右，柱高依目前最大值縮放，× 代表失敗、· 代表降級成功。
+- `--local` 顯示介面位址與前綴、閘道及 DNS。可用欄位依平台而定，DNS 可能為系統共用設定。`--local --port` 限定監聽，`--connections` 包含其他 TCP 狀態，`--port` 精確比對本機埠。
+- `--cidr` 離線計算網段與位址範圍。IPv4 /31、/32 保留全部位址，其餘排除網路與廣播位址。IPv6 含 /127、/128 均顯示完整範圍。
 - CLI 完成診斷預設回傳 0，即使個別檢查失敗。單次診斷加 `--strict` 時，任何 Failed 回傳 1，單純警告或略過不影響退出碼。輸入驗證或執行錯誤回傳 1，參數解析錯誤為 2，Ctrl+C 為 130。
 
 ## 驗證與建置

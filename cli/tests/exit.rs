@@ -23,3 +23,22 @@ fn completed_report_exits_zero_unless_strict() {
         }
     }
 }
+
+#[test]
+fn cidr_is_offline_and_exclusive() {
+    let output = Command::new(env!("CARGO_BIN_EXE_ntk"))
+        .args(["--cidr", "::1/128"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8(output.stdout)
+        .unwrap()
+        .contains("::1 – ::1"));
+    for arg in ["--watch", "--local", "--connections", "localhost"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_ntk"))
+            .args(["--cidr", "::1/128", arg])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+    }
+}

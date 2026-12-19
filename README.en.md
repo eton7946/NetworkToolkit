@@ -1,4 +1,4 @@
-# Network Toolkit v0.2.0
+# Network Toolkit v0.3.0
 
 [繁體中文](README.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
@@ -14,6 +14,9 @@ cargo run -p ntk -- example.com --mode tls --timeout 5
 cargo run -p ntk -- localhost --watch
 cargo run -p ntk -- --local
 cargo run -p ntk -- --local --port 8080
+cargo run -p ntk -- --connections --port 8080
+cargo run -p ntk -- --cidr 192.0.2.1/31
+cargo run -p ntk -- --cidr 2001:db8::1/127
 npm ci
 npm run tauri -- dev
 ```
@@ -22,7 +25,11 @@ Use Ctrl+C or 停止 to cancel. Vite alone only previews the UI. One-click diagn
 
 `--family auto` deduplicates system results and alternates IPv4 and IPv6, starting with IPv4. Each TCP attempt gets an equal share of the remaining time across remaining addresses. The first connected socket is reused through TLS and HTTP. Later protocol failures do not trigger retries. Choose `ipv4` or `ipv6` to restrict the family. A conflicting literal returns NoAddress.
 
-DNS, TCP, TLS (system root loading, handshake and verification) and HTTP (HEAD through response headers) have separate timers and deadlines. After TCP, all mode pings the selected address or the first candidate if TCP failed, concurrently with remaining work. Total time measures elapsed wall time. OS resolution and root loading can outlive cancellation. ICMP failure does not prevent service checks. Both watch modes retry one second after completion, including after DNS failure. Success counts use the last 60 completed attempts including DNS failures and timeouts, excluding cancellations. Mean ping process duration uses successful attempts only, truncated to milliseconds. No successes display as —. This includes startup overhead and does not measure wire RTT. Local port lookup shows TCP listeners.
+DNS, TCP, TLS (system root loading, handshake and verification) and HTTP (HEAD through response headers) have separate timers and deadlines. After TCP, all mode pings the selected address or the first candidate if TCP failed, concurrently with remaining work. Total time measures elapsed wall time. OS resolution and root loading can outlive cancellation. ICMP failure does not prevent service checks. The shared Rust watch loop waits one second after each attempt. The rolling 60-sample failure rate includes DNS failures and timeouts, excluding cancellations. Windows native ICMP reports integer milliseconds (including zero on loopback). Linux and macOS use ICMP sockets. Permission or native tool failures fall back to system ping. Its process time includes startup and never enters RTT statistics. A Windows ICMP call may finish after cancellation.
+
+Native successes provide min, mean, max, nearest-rank P50/P95 and jitter (mean absolute difference between successive valid RTTs). CLI bars scale to the rolling peak. × marks failure and · marks fallback success.
+
+`--local` shows addresses with prefixes, gateways and DNS where available. DNS may be system-wide. With a port it shows TCP listeners. `--connections` includes other TCP states with optional exact local port filtering. Offline `--cidr` reports the network and range. IPv4 excludes network and broadcast except on /31 and /32. IPv6 includes the entire range, including /127 and /128.
 
 Rustls uses system trust roots, the original DNS name for SNI and verification, or IP identity for literals. Success shows leaf expiry. Errors include Expired, NotYetValid, NameMismatch and Untrusted. HTTP/1.1 HEAD bypasses proxies and redirects. A 405 indicates reachability with a HEAD warning and no GET retry. Other 4xx/5xx responses fail. Literal IPs skip DNS. Steps blocked by failed prerequisites are skipped too. Skips are excluded from the pass denominator. Codes include Refused, Timeout, PermissionDenied, ToolMissing and NoReply. Ping reply and permission detection depend on OS output and locale.
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import {
   Activity,
   Radio,
@@ -13,6 +13,7 @@ import {
   Plug,
   Copy,
   Monitor,
+  Calculator,
 } from "lucide-vue-next";
 type Step = {
   name: string;
@@ -20,11 +21,13 @@ type Step = {
   code: string;
   http_status: number | null;
   ms: number;
+  rtt_ms: number | null;
+  fallback: boolean;
   detail: string;
   hint: string;
 };
 type Report = { steps: Step[]; text: string; ms: number };
-const tabs = ["一鍵診斷", "持續 Ping", "本機資訊", "服務檢查"];
+const tabs = ["一鍵診斷", "持續 Ping", "本機資訊", "服務檢查", "CIDR"];
 const mode = ref("tcp"),
   family = ref("auto");
 const diagnostic = computed(() => tab.value === 0 || tab.value === 3);
@@ -43,12 +46,43 @@ const tab = ref(0),
   busy = ref(false),
   message = ref(""),
   info = ref("");
-const report = ref<Report>(),
-  points = ref<Step[]>([]);
-type Stats = { samples: Step[]; passed: number; average_ms: number | null };
-const passed = ref(0),
-  average = ref<number | null>(null);
-const good = computed(() => points.value.filter((s) => s.status === "Passed"));
+const input = ref(""),
+  connections = ref(false);
+const report = ref<Report>();
+type Stats = {
+  samples: Step[];
+  passed: number;
+  failure_pct: number;
+  rtt: null | {
+    count: number;
+    min: number;
+    mean: number;
+    max: number;
+    p50: number;
+    p95: number;
+    jitter: number | null;
+  };
+};
+const stats = ref<Stats>();
+const points = computed(() => stats.value?.samples ?? []);
+const last = computed(() => points.value.at(-1));
+const rtt = computed(() => stats.value?.rtt);
+const ms = (v?: number | null) => (v == null ? "—" : v.toFixed(3) + " ms");
+function timing(s: Step) {
+  if (s.status === "Skipped") return "—";
+  if (s.rtt_ms != null) return "RTT " + ms(s.rtt_ms);
+  return (
+    (s.fallback
+      ? "程序耗時 "
+      : s.name === "Ping"
+        ? "等待 "
+        : s.name === "TLS"
+          ? "信任載入與交握 "
+          : "") +
+    s.ms +
+    " ms"
+  );
+}
 const summary = computed(() => {
   const steps = report.value?.steps.filter((s) => s.status !== "Skipped") ?? [];
   return (
@@ -58,7 +92,7 @@ const summary = computed(() => {
     " 通過"
   );
 });
-const peak = computed(() => Math.max(1, ...good.value.map((s) => s.ms)));
+
 const idle: Record<string, string> = {
   DNS: "解析主機位址",
   Ping: "檢查 ICMP 回應",
@@ -81,14 +115,12 @@ const stages = computed(() => {
   ];
 });
 let stopped = false;
-let wake: (() => void) | undefined;
+let generation = 0;
 let cancellation: Promise<void> | undefined;
 function reset() {
   message.value = "";
   report.value = undefined;
-  points.value = [];
-  passed.value = 0;
-  average.value = null;
+  stats.value = undefined;
   info.value = "";
 }
 function stop() {
@@ -96,7 +128,6 @@ function stop() {
   cancellation = invoke<void>("cancel").catch(() => {
     message.value = "取消指令傳送失敗";
   });
-  wake?.();
 }
 async function run() {
   reset();
@@ -108,7 +139,13 @@ async function run() {
   cancellation = undefined;
   busy.value = true;
   try {
+    const current = ++generation;
+    if (tab.value === 4) {
+      info.value = await invoke<string>("cidr", { input: input.value });
+      return;
+    }
     const args = {
+      connections: connections.value,
       id: await invoke<number>("begin"),
       target: target.value.trim(),
       port: port.value !== "" ? Number(port.value) : null,
@@ -121,22 +158,13 @@ async function run() {
     if (stopped) return;
     if (diagnostic.value) report.value = await invoke<Report>("diagnose", args);
     else if (tab.value === 2) info.value = await invoke<string>("local", args);
-    else
-      while (!stopped) {
-        const stats = await invoke<Stats>("sample", args);
-        if (stopped) break;
-        points.value = stats.samples;
-        passed.value = stats.passed;
-        average.value = stats.average_ms;
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, 1000);
-          wake = () => {
-            clearTimeout(timer);
-            resolve();
-          };
-        });
-        wake = undefined;
-      }
+    else {
+      const updates = new Channel<Stats>();
+      updates.onmessage = (data) => {
+        if (!stopped && generation === current) stats.value = data;
+      };
+      await invoke("monitor", { ...args, updates });
+    }
   } catch (e) {
     message.value = String(e);
   } finally {
@@ -160,7 +188,7 @@ async function copy() {
 </script>
 <template>
   <header>
-    <strong><Activity /> Network Toolkit</strong><small>NTK　/　02</small>
+    <strong><Activity /> Network Toolkit</strong><small>NTK　/　03</small>
   </header>
   <main>
     <nav>
@@ -173,25 +201,51 @@ async function copy() {
           reset();
         "
       >
-        <component :is="[Network, Radio, Monitor, Plug][i]" />{{ name }}
+        <component :is="[Network, Radio, Monitor, Plug, Calculator][i]" />{{
+          name
+        }}
       </button>
     </nav>
     <h1>
       {{
-        ["檢查網路連線", "追蹤連線品質", "檢視本機網路", "檢查單一服務"][tab]
+        [
+          "檢查網路連線",
+          "追蹤連線品質",
+          "檢視本機網路",
+          "檢查單一服務",
+          "離線 CIDR 計算",
+        ][tab]
       }}
     </h1>
     <p>
       {{
         [
           "輸入單一主機或網址，逐項檢查連線。自訂埠套用至所有服務階段。",
-          "每次完成後間隔一秒，顯示最近 60 筆。顯示 ping 程序耗時（含啟動），非 RTT。DNS 暫敗會重試。",
-          "留空列出介面與 IP，輸入連接埠查詢本機 TCP 監聽紀錄。",
+          "每次完成後間隔一秒，顯示最近 60 筆。原生 ICMP 無法使用時改用系統 ping，程序耗時不計入 RTT。DNS 暫敗會重試。",
+          "預設列出介面、閘道與 DNS。填入本機埠可查監聽紀錄，或切換至所有 TCP 連線。",
           "TCP 只建立連線。TLS 驗證憑證後停止。HTTP(S) 依網址傳送 HEAD，裸主機預設 HTTPS。",
+          "輸入 IPv4 或 IPv6 位址及前綴長度。計算在本機完成，不發送網路請求。",
         ][tab]
       }}
     </p>
-    <form @submit.prevent="run">
+    <form v-if="tab === 4" @submit.prevent="run">
+      <label
+        >位址與前綴<input
+          v-model="input"
+          required
+          placeholder="192.0.2.1/24 或 2001:db8::1/64"
+          @input="reset"
+          :disabled="busy"
+      /></label>
+      <button class="go" :disabled="busy">計算 <Calculator /></button>
+    </form>
+    <form v-else @submit.prevent="run">
+      <label v-if="tab === 2"
+        >查詢項目<select v-model="connections" @change="reset" :disabled="busy">
+          <option :value="false">介面 / 指定埠監聽</option>
+          <option :value="true">所有 TCP 連線</option>
+        </select></label
+      >
       <label v-if="tab !== 2"
         >主機或網址<input
           required
@@ -257,17 +311,7 @@ async function copy() {
               >[{{ report.steps[i].code }}] {{ report.steps[i].hint }}</small
             >
           </div>
-          <code>{{
-            report.steps[i].status === "Skipped"
-              ? "—"
-              : (name === "Ping"
-                  ? "程序耗時 "
-                  : name === "TLS"
-                    ? "信任載入與交握 "
-                    : "") +
-                report.steps[i].ms +
-                " ms"
-          }}</code>
+          <code>{{ timing(report.steps[i]) }}</code>
           <span v-if="report.steps[i].status === 'Skipped'">—</span>
           <CheckCircle2
             v-else-if="report.steps[i].status === 'Passed'"
@@ -289,35 +333,52 @@ async function copy() {
     </section>
     <section v-if="tab === 1">
       <div class="top">
-        最近 {{ points.length }} 次　成功 {{ passed }} 次　平均程序耗時
-        {{ average === null ? "—" : average + " ms" }}
+        <b>最近 {{ points.length }} 次　成功 {{ stats?.passed ?? 0 }} 次</b>
+        <small
+          >失敗率 {{ stats ? stats.failure_pct.toFixed(1) + "%" : "—" }} · RTT
+          {{ rtt?.count ?? 0 }} 筆</small
+        >
       </div>
-      <p v-if="points.length" role="status">
-        {{ points[points.length - 1].name }} ·
-        {{ points[points.length - 1].detail }} [{{
-          points[points.length - 1].code
-        }}]
-      </p>
-      <div class="chart">
+      <div class="metrics">
+        <div
+          v-for="[label, value] in [
+            ['最小', rtt?.min],
+            ['平均', rtt?.mean],
+            ['最大', rtt?.max],
+            ['P50', rtt?.p50],
+            ['P95', rtt?.p95],
+            ['抖動', rtt?.jitter],
+          ] as const"
+        >
+          <small>{{ label }}</small
+          ><b>{{ ms(value) }}</b>
+        </div>
+      </div>
+      <div class="chart" aria-label="最近 60 筆 ICMP 回應">
         <i
-          v-for="s in points"
-          :class="{ miss: s.status !== 'Passed' }"
+          v-for="(s, index) in points"
+          :key="index"
+          :class="{
+            miss: s.status !== 'Passed',
+            fallback: s.fallback && s.status === 'Passed',
+          }"
           :style="{
             height:
-              s.status === 'Passed'
-                ? Math.max(3, (s.ms / peak) * 100) + '%'
-                : '8px',
+              s.rtt_ms == null
+                ? '8px'
+                : Math.max(3, (100 * s.rtt_ms) / (rtt?.max || 1)) + '%',
           }"
-          :title="s.name + ' · ' + s.detail + ' ' + s.ms + ' ms'"
+          :title="s.detail + ' · ' + timing(s)"
         ></i>
       </div>
-      <p>
-        綠色為成功耗時，橘色為失敗。最高程序耗時
-        {{ good.length ? Math.max(...good.map((s) => s.ms)) + " ms" : "—" }}
-      </p>
+      <p>綠色為原生 RTT，灰色為系統 ping 成功，橘色為失敗。最新樣本在右側。</p>
+      <div role="status" v-if="last">
+        {{ last.name }} · {{ last.detail }} [{{ last.code }}] ·
+        {{ timing(last) }}
+      </div>
     </section>
-    <section v-if="tab === 2">
-      <pre>{{ info || "請按查詢讀取本機資料" }}</pre>
+    <section v-if="tab === 2 || tab === 4">
+      <pre>{{ info || (tab === 4 ? "等待計算" : "請按查詢讀取本機資料") }}</pre>
     </section>
   </main>
 </template>

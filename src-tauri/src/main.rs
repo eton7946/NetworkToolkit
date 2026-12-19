@@ -1,11 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use ntk_core::{cancellable, Code, Report, Window};
-use std::{future::Future, sync::Mutex, time::Duration};
+use ntk_core::{cancellable, Report, Window};
+use std::{future::Future, time::Duration};
 use tokio::sync::watch;
 
 struct Session {
     generation: watch::Sender<u32>,
-    window: Mutex<Window>,
 }
 impl Session {
     fn advance(&self) -> u32 {
@@ -25,9 +24,7 @@ impl Session {
 }
 #[tauri::command]
 fn begin(state: tauri::State<'_, Session>) -> u32 {
-    let id = state.advance();
-    *state.window.lock().unwrap() = Window::default();
-    id
+    state.advance()
 }
 #[tauri::command]
 fn cancel(state: tauri::State<'_, Session>) {
@@ -51,41 +48,52 @@ async fn diagnose(
         .await
 }
 #[tauri::command]
-async fn sample(
+async fn monitor(
     state: tauri::State<'_, Session>,
     id: u32,
     target: String,
     seconds: u64,
-) -> Result<Window, String> {
-    let step = state
+    updates: tauri::ipc::Channel<Window>,
+) -> Result<(), String> {
+    state
         .run(
             id,
-            ntk_core::sample(&target, Duration::from_secs(seconds.clamp(1, 60))),
+            ntk_core::monitor(
+                &target,
+                Duration::from_secs(seconds.clamp(1, 60)),
+                |window| {
+                    updates
+                        .send(window.clone())
+                        .map_err(|_| "監測通道已關閉".into())
+                },
+            ),
         )
-        .await?;
-    let mut window = state.window.lock().unwrap();
-    if *state.generation.borrow() != id {
-        return Err(Code::Cancelled.message().into());
-    }
-    window.record(step);
-    Ok(window.clone())
+        .await
+}
+#[tauri::command]
+fn cidr(input: String) -> Result<String, String> {
+    ntk_core::cidr(&input)
 }
 #[tauri::command]
 async fn local(
     state: tauri::State<'_, Session>,
     id: u32,
     port: Option<u16>,
+    connections: Option<bool>,
 ) -> Result<String, String> {
-    state.run(id, ntk_core::local(port)).await
+    if connections.unwrap_or(false) {
+        state.run(id, ntk_core::connections(port, false)).await
+    } else {
+        state.run(id, ntk_core::local(port)).await
+    }
 }
 fn main() {
     tauri::Builder::default()
         .manage(Session {
             generation: watch::channel(0).0,
-            window: Mutex::default(),
         })
         .invoke_handler(tauri::generate_handler![
-            begin, diagnose, sample, cancel, local
+            begin, diagnose, monitor, cancel, local, cidr
         ])
         .run(tauri::generate_context!())
         .expect("啟動失敗");
@@ -98,7 +106,6 @@ mod tests {
     async fn stale_request_cannot_start_after_stop() {
         let session = Session {
             generation: watch::channel(0).0,
-            window: Mutex::default(),
         };
         let old = session.advance();
         let current = session.advance();

@@ -200,3 +200,22 @@ i {
     gap: 0;
   }
 }
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 10px;
+}
+.metrics b {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.chart i {
+  flex: 0 1 calc((100% - 118px) / 60);
+  min-width: 2px;
+}
+.fallback {
+  background: #8292a5;
+}
+nav {
+  flex-wrap: wrap;
+}

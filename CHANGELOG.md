@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0（未發佈）
+
+- 共用 Rust 監測迴圈、取消與 60 筆即時圖表。原生 ICMP RTT 顯示抖動與分位數，降級程序耗時獨立標示。
+- 增加介面前綴、閘道、DNS、本機 TCP 連線查詢與離線 IPv4/IPv6 CIDR 計算。
+- 增加降級、取消、統計、埠篩選及 CIDR 邊界測試。
+
 ## 0.2.0（未發佈）
 
 - 新增「服務檢查」及 CLI `--mode tcp|http|tls|all`、`--family auto|ipv4|ipv6`。自訂埠現在同時覆寫 TCP、TLS 和 HTTP(S)。
