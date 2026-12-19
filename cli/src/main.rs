@@ -6,6 +6,15 @@ use std::time::Duration;
 struct Args {
     #[arg(required_unless_present_any=["local","cidr","connections"], conflicts_with_all=["local","cidr","connections"])]
     target: Option<String>,
+    /// A, AAAA, MX, NS, TXT, CNAME, SOA, SRV, PTR
+    #[arg(long,requires="target",conflicts_with_all=["watch","mode","family","port","trace","strict"])]
+    dns: Option<String>,
+    /// 指定一至兩個 DNS IP，以逗號分隔
+    #[arg(long, requires = "dns")]
+    servers: Option<String>,
+    /// 單一目標路由追蹤
+    #[arg(long,requires="target",conflicts_with_all=["watch","mode","family","port","strict"])]
+    trace: bool,
     /// 離線 CIDR 計算
     #[arg(long,conflicts_with_all=["connections","local","watch","redact","strict","port","mode","family"])]
     cidr: Option<String>,
@@ -46,6 +55,24 @@ async fn run(a: Args) -> Result<bool, String> {
         return Ok(true);
     };
     let limit = Duration::from_secs(a.timeout);
+    if let Some(kind) = a.dns {
+        println!(
+            "{}",
+            ntk_core::paths::dns(
+                &host,
+                &kind,
+                a.servers.as_deref().unwrap_or_default(),
+                limit,
+                a.redact
+            )
+            .await?
+        );
+        return Ok(true);
+    }
+    if a.trace {
+        println!("{}", ntk_core::paths::trace(&host, limit, a.redact).await?);
+        return Ok(true);
+    }
     if a.watch {
         monitor(&host, limit, |window| {
             let step = window.samples.back().unwrap();

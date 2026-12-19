@@ -1,3 +1,4 @@
+pub mod paths;
 mod platform;
 pub use platform::{connections, local};
 mod cidr;

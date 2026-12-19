@@ -87,13 +87,34 @@ async fn local(
         state.run(id, ntk_core::local(port)).await
     }
 }
+#[tauri::command]
+async fn path_check(
+    state: tauri::State<'_, Session>,
+    id: u32,
+    target: String,
+    kind: String,
+    servers: String,
+    seconds: u64,
+    redact: bool,
+) -> Result<String, String> {
+    let limit = Duration::from_secs(seconds.clamp(1, 60));
+    state
+        .run(id, async {
+            if kind == "trace" {
+                ntk_core::paths::trace(&target, limit, redact).await
+            } else {
+                ntk_core::paths::dns(&target, &kind, &servers, limit, redact).await
+            }
+        })
+        .await
+}
 fn main() {
     tauri::Builder::default()
         .manage(Session {
             generation: watch::channel(0).0,
         })
         .invoke_handler(tauri::generate_handler![
-            begin, diagnose, monitor, cancel, local, cidr
+            begin, diagnose, monitor, cancel, local, cidr, path_check
         ])
         .run(tauri::generate_context!())
         .expect("啟動失敗");

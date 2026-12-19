@@ -1,7 +1,7 @@
 use crate::Code;
 use std::{net::IpAddr, time::Duration};
 use tokio::process::Command;
-fn command(name: &str) -> Command {
+pub(crate) fn command(name: &str) -> Command {
     let mut cmd = Command::new(name);
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);

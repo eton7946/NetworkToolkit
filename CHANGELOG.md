@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0（未發佈）
+
+- 「DNS 與路徑」提供 A、AAAA、NS、MX、CNAME、SOA、SRV、TXT 及 PTR 反查。DNS 預設使用已啟用介面的第一個解析器，可指定最多兩個 IP 或 IP:埠。直接使用明文 UDP，截斷時改 TCP，列出 TTL（秒）。路由追蹤使用 tracert 或 traceroute（macOS IPv6 需 traceroute6），最多 20 跳，逾時取消並丟棄部分輸出。遮蔽模式隱藏記錄值和位址，仍會將查詢送到指定解析器。
+
 ## 0.3.0（未發佈）
 
 - 共用 Rust 監測迴圈、取消與 60 筆即時圖表。原生 ICMP RTT 顯示抖動與分位數，降級程序耗時獨立標示。

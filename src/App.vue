@@ -27,7 +27,17 @@ type Step = {
   hint: string;
 };
 type Report = { steps: Step[]; text: string; ms: number };
-const tabs = ["一鍵診斷", "持續 Ping", "本機資訊", "服務檢查", "CIDR"];
+const tabs = [
+  "一鍵診斷",
+  "持續 Ping",
+  "本機資訊",
+  "服務檢查",
+  "CIDR",
+  "DNS 與路徑",
+];
+const kind = ref("A"),
+  servers = ref(""),
+  redact = ref(false);
 const mode = ref("tcp"),
   family = ref("auto");
 const diagnostic = computed(() => tab.value === 0 || tab.value === 3);
@@ -156,7 +166,15 @@ async function run() {
       },
     };
     if (stopped) return;
-    if (diagnostic.value) report.value = await invoke<Report>("diagnose", args);
+    if (tab.value === 5)
+      info.value = await invoke<string>("path_check", {
+        ...args,
+        kind: kind.value,
+        servers: servers.value,
+        redact: redact.value,
+      });
+    else if (diagnostic.value)
+      report.value = await invoke<Report>("diagnose", args);
     else if (tab.value === 2) info.value = await invoke<string>("local", args);
     else {
       const updates = new Channel<Stats>();
@@ -188,7 +206,7 @@ async function copy() {
 </script>
 <template>
   <header>
-    <strong><Activity /> Network Toolkit</strong><small>NTK　/　03</small>
+    <strong><Activity /> Network Toolkit</strong><small>NTK　/　04</small>
   </header>
   <main>
     <nav>
@@ -201,9 +219,9 @@ async function copy() {
           reset();
         "
       >
-        <component :is="[Network, Radio, Monitor, Plug, Calculator][i]" />{{
-          name
-        }}
+        <component
+          :is="[Network, Radio, Monitor, Plug, Calculator, Globe][i]"
+        />{{ name }}
       </button>
     </nav>
     <h1>
@@ -214,6 +232,7 @@ async function copy() {
           "檢視本機網路",
           "檢查單一服務",
           "離線 CIDR 計算",
+          "DNS 記錄與路由追蹤",
         ][tab]
       }}
     </h1>
@@ -225,6 +244,7 @@ async function copy() {
           "預設列出介面、閘道與 DNS。填入本機埠可查監聽紀錄，或切換至所有 TCP 連線。",
           "TCP 只建立連線。TLS 驗證憑證後停止。HTTP(S) 依網址傳送 HEAD，裸主機預設 HTTPS。",
           "輸入 IPv4 或 IPv6 位址及前綴長度。計算在本機完成，不發送網路請求。",
+          "查詢單一網域，PTR 請輸入 IP。留空使用系統介面的 DNS，或用逗號分隔兩個解析器 IP。路由追蹤限 20 跳。",
         ][tab]
       }}
     </p>
@@ -254,7 +274,43 @@ async function copy() {
           placeholder="例如 https://example.com"
           @input="reset"
       /></label>
-      <label v-if="tab !== 1"
+      <template v-if="tab === 5">
+        <label
+          >查詢<select v-model="kind" :disabled="busy" @change="reset">
+            <option
+              v-for="k in [
+                'A',
+                'AAAA',
+                'MX',
+                'TXT',
+                'NS',
+                'CNAME',
+                'SOA',
+                'SRV',
+                'PTR',
+                'trace',
+              ]"
+              :value="k"
+            >
+              {{ k === "trace" ? "路由追蹤" : k }}
+            </option>
+          </select></label
+        >
+        <label v-if="kind !== 'trace'" style="width: 190px"
+          >DNS 伺服器<input
+            v-model="servers"
+            placeholder="系統設定"
+            :disabled="busy"
+            @input="reset"
+        /></label>
+        <label
+          >顯示<select v-model="redact" :disabled="busy" @change="reset">
+            <option :value="false">完整</option>
+            <option :value="true">遮蔽</option>
+          </select></label
+        >
+      </template>
+      <label v-if="tab !== 1 && tab !== 5"
         >連接埠<input
           type="number"
           min="1"
@@ -279,12 +335,14 @@ async function copy() {
         </select></label
       >
       <label v-if="tab !== 2"
-        >每階段逾時<select v-model="seconds" @change="reset" :disabled="busy">
+        >{{ tab === 5 ? "查詢逾時" : "每階段逾時"
+        }}<select v-model="seconds" @change="reset" :disabled="busy">
           <option v-for="n in [2, 5, 10, 30]" :value="n">{{ n }} 秒</option>
         </select></label
       >
       <button class="go" v-if="!busy">
-        {{ ["開始診斷", "開始監測", "查詢", "開始檢查"][tab] }} <ArrowRight />
+        {{ ["開始診斷", "開始監測", "查詢", "開始檢查", "", "查詢"][tab] }}
+        <ArrowRight />
       </button>
       <button v-else type="button" class="stop" @click="stop">停止</button>
     </form>
@@ -350,8 +408,7 @@ async function copy() {
             ['抖動', rtt?.jitter],
           ] as const"
         >
-          <small>{{ label }}</small
-          ><b>{{ ms(value) }}</b>
+          <small>{{ label }}</small><b>{{ ms(value) }}</b>
         </div>
       </div>
       <div class="chart" aria-label="最近 60 筆 ICMP 回應">
@@ -377,8 +434,8 @@ async function copy() {
         {{ timing(last) }}
       </div>
     </section>
-    <section v-if="tab === 2 || tab === 4">
-      <pre>{{ info || (tab === 4 ? "等待計算" : "請按查詢讀取本機資料") }}</pre>
+    <section v-if="tab === 2 || tab === 4 || tab === 5">
+      <pre>{{ info || (tab === 4 ? "等待計算" : "等待查詢") }}</pre>
     </section>
   </main>
 </template>

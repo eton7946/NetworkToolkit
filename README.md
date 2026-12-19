@@ -1,4 +1,4 @@
-# Network Toolkit v0.3.0
+# Network Toolkit v0.4.0
 
 [English](README.en.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
@@ -19,9 +19,14 @@ cargo run -p ntk -- --local --port 8080
 cargo run -p ntk -- --connections --port 8080
 cargo run -p ntk -- --cidr 192.0.2.1/31
 cargo run -p ntk -- --cidr 2001:db8::1/127
+cargo run -p ntk -- example.com --dns A --servers 127.0.0.1,127.0.0.2 --redact
+cargo run -p ntk -- 127.0.0.1 --dns PTR
+cargo run -p ntk -- 127.0.0.1 --trace --timeout 30 --redact
 npm ci
 npm run tauri -- dev
 ```
+
+「DNS 與路徑」提供 A、AAAA、NS、MX、CNAME、SOA、SRV、TXT 及 PTR 反查。DNS 預設使用已啟用介面的第一個解析器，可指定最多兩個 IP 或 IP:埠。直接使用明文 UDP，截斷時改 TCP，列出 TTL（秒）。路由追蹤使用 tracert 或 traceroute（macOS IPv6 需 traceroute6），最多 20 跳，逾時取消並丟棄部分輸出。遮蔽模式隱藏記錄值和位址，仍會將查詢送到指定解析器。
 
 桌面版選「一鍵診斷」或「服務檢查」輸入主機或網址，可選填連接埠。按「停止」或在終端按 Ctrl+C 取消。瀏覽器單獨開啟 Vite 只可預覽。複製報告與 CLI 的 `--redact` 排除主機、IP、路徑及查詢字串，保留埠、狀態與計時。畫面與本機查詢可能顯示私人資訊。請勿輸入帳密或權杖，網址會送至目標，指令也可能進入 shell 歷史。
 
