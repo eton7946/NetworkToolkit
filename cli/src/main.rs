@@ -4,8 +4,11 @@ use std::time::Duration;
 #[derive(Parser)]
 #[command(version, about = "單一主機診斷 · Ctrl+C 取消")]
 struct Args {
-    #[arg(required_unless_present_any=["local","cidr","connections","traffic"], conflicts_with_all=["local","cidr","connections","traffic"])]
+    #[arg(required_unless_present_any=["local","cidr","connections","traffic","tool"], conflicts_with_all=["local","cidr","connections","traffic","tool"])]
     target: Option<String>,
+    /// 開發工具。http/ws 由 stdin 讀取 JSON 請求物件，json/compact/ip 讀取原文
+    #[arg(long,value_parser=["http","ws","json","compact","ip","hosts","routes","arp"],conflicts_with_all=["dns","servers","trace","traffic","cidr","connections","local","mode","family","watch","redact","strict","port"])]
+    tool: Option<String>,
     /// A, AAAA, MX, NS, TXT, CNAME, SOA, SRV, PTR
     #[arg(long,requires="target",conflicts_with_all=["watch","mode","family","port","trace","strict"])]
     dns: Option<String>,
@@ -45,6 +48,34 @@ struct Args {
     strict: bool,
 }
 async fn run(a: Args) -> Result<bool, String> {
+    if let Some(kind) = a.tool {
+        use ntk_core::developer::{Input, LIMIT};
+        use tokio::io::AsyncReadExt;
+        let mut raw = String::new();
+        if !matches!(kind.as_str(), "hosts" | "routes" | "arp") {
+            tokio::io::stdin()
+                .take((LIMIT * 2 + 1) as u64)
+                .read_to_string(&mut raw)
+                .await
+                .map_err(|_| "無法讀取 UTF-8")?;
+            if raw.len() > LIMIT * 2 {
+                return Err("輸入過長".into());
+            }
+        }
+        let input = if matches!(kind.as_str(), "http" | "ws") {
+            serde_json::from_str(&raw).map_err(|_| "請提供含 url 的 JSON 請求物件")?
+        } else {
+            Input {
+                body: raw,
+                ..Default::default()
+            }
+        };
+        println!(
+            "{}",
+            ntk_core::developer::run(&kind, input, Duration::from_secs(a.timeout)).await?
+        );
+        return Ok(true);
+    }
     if a.traffic {
         let rows = ntk_core::traffic().await?;
         if rows.is_empty() {

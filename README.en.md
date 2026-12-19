@@ -1,4 +1,4 @@
-# Network Toolkit v0.5.0
+# Network Toolkit v0.6.0
 
 [繁體中文](README.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
@@ -21,9 +21,20 @@ cargo run -p ntk -- example.com --dns A --servers 127.0.0.1,127.0.0.2 --redact
 cargo run -p ntk -- 127.0.0.1 --dns PTR
 cargo run -p ntk -- 127.0.0.1 --trace --timeout 30 --redact
 cargo run -p ntk -- --traffic
+echo '{"url":"http://127.0.0.1:8080","method":"GET"}' | cargo run -p ntk -- --tool http
+echo '{"url":"ws://127.0.0.1:8080","body":"hello"}' | cargo run -p ntk -- --tool ws
+echo '[1,2]' | cargo run -p ntk -- --tool json
+echo '0xc0000201' | cargo run -p ntk -- --tool ip
+cargo run -p ntk -- --tool hosts
+cargo run -p ntk -- --tool routes
+cargo run -p ntk -- --tool arp
 npm ci
 npm run tauri -- dev
 ```
+
+The developer tools tab and `--tool` support HTTP(S), WebSocket, offline JSON formatting and minification, IP conversion and read-only Hosts, route and IPv4 ARP views. HTTP and WebSocket read a JSON object from stdin. HTTP accepts optional `method` (default GET), `headers` (one per line) and `body` strings. WebSocket sends an optional `body` string and closes after the first data message. Direct requests do not follow redirects. HTTP bodies and WebSocket messages are limited to 1 MiB. JSON input is capped at 1 MiB and output at 4 MiB. These tools do not save history. Inputs reach the selected service and output may contain sensitive data. Keep secrets out of commands.
+
+`json`, `compact` and `ip` read raw stdin. IP accepts decimal, `0x` hex or `0b` binary. Prefix small integers with `v6:` for IPv6. Linux routes and neighbors require iproute2.
 
 The desktop 服務監控 tab saves TCP, TLS or HTTP(S) origins, modes and intervals in an unencrypted services.sqlite3 database under the app local data directory. Credentials, non-root paths, queries and fragments are rejected. Start one favorite manually. Each stage has a five-second timeout. The interval after completion is 5–3600 seconds. Availability counts checks without a Failed step among the latest 1,000 completed runs. A 405 warning counts as reachable. Unfinished checks are excluded. Deleting a favorite removes its history.
 

@@ -110,6 +110,21 @@ async fn path_check(
         })
         .await
 }
+#[tauri::command]
+async fn developer(
+    state: tauri::State<'_, Session>,
+    id: u32,
+    kind: String,
+    input: ntk_core::developer::Input,
+    seconds: u64,
+) -> Result<String, String> {
+    state
+        .run(
+            id,
+            ntk_core::developer::run(&kind, input, Duration::from_secs(seconds.clamp(1, 60))),
+        )
+        .await
+}
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::{menu::MenuBuilder, tray::TrayIconBuilder};
     let menu = MenuBuilder::new(app)
@@ -163,6 +178,7 @@ fn main() {
             local,
             cidr,
             path_check,
+            developer,
             history::list_services,
             history::save_service,
             history::remove_service,

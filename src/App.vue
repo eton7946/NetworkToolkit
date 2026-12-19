@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DeveloperPanel from "./Developer.vue";
 import HistoryPanel from "./History.vue";
 import { ref, computed } from "vue";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
@@ -15,6 +16,7 @@ import {
   Copy,
   Monitor,
   Calculator,
+  CodeXml,
 } from "lucide-vue-next";
 type Step = {
   name: string;
@@ -36,6 +38,7 @@ const tabs = [
   "CIDR",
   "DNS 與路徑",
   "服務監控",
+  "開發工具",
 ];
 const kind = ref("A"),
   servers = ref(""),
@@ -208,7 +211,7 @@ async function copy() {
 </script>
 <template>
   <header>
-    <strong><Activity /> Network Toolkit</strong><small>NTK　/　05</small>
+    <strong><Activity /> Network Toolkit</strong><small>NTK　/　06</small>
   </header>
   <main>
     <nav>
@@ -222,7 +225,18 @@ async function copy() {
         "
       >
         <component
-          :is="[Network, Radio, Monitor, Plug, Calculator, Globe, Activity][i]"
+          :is="
+            [
+              Network,
+              Radio,
+              Monitor,
+              Plug,
+              Calculator,
+              Globe,
+              Activity,
+              CodeXml,
+            ][i]
+          "
         />{{ name }}
       </button>
     </nav>
@@ -236,6 +250,7 @@ async function copy() {
           "離線 CIDR 計算",
           "DNS 記錄與路由追蹤",
           "服務監控與歷史",
+          "開發工具",
         ][tab]
       }}
     </h1>
@@ -249,10 +264,12 @@ async function copy() {
           "輸入 IPv4 或 IPv6 位址及前綴長度。計算在本機完成，不發送網路請求。",
           "查詢單一網域，PTR 請輸入 IP。留空使用系統介面的 DNS，或用逗號分隔兩個解析器 IP。路由追蹤限 20 跳。",
           "收藏會在本機保存服務位址。手動啟動後才會定期檢查，系統匣可隱藏視窗。通知只在狀態改變時傳送。",
+          "輸入與結果不寫入歷史。網路請求會送出標頭和本文，畫面可能含敏感資料。",
         ][tab]
       }}
     </p>
-    <HistoryPanel v-if="tab === 6" @busy="busy = $event" />
+    <DeveloperPanel v-if="tab === 7" @busy="busy = $event" />
+    <HistoryPanel v-else-if="tab === 6" @busy="busy = $event" />
     <form v-else-if="tab === 4" @submit.prevent="run">
       <label
         >位址與前綴<input

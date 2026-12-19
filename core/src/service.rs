@@ -105,7 +105,7 @@ async fn connect(
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
-fn system_config() -> Result<Arc<ClientConfig>, Code> {
+pub(super) fn system_config() -> Result<Arc<ClientConfig>, Code> {
     let mut roots = RootCertStore::empty();
     roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
     if roots.is_empty() {
@@ -139,7 +139,7 @@ fn tls_error(e: std::io::Error) -> Code {
     }
 }
 
-async fn handshake(
+pub(super) async fn handshake(
     stream: TcpStream,
     host: &str,
     config: Arc<ClientConfig>,

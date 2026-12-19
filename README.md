@@ -1,4 +1,4 @@
-# Network Toolkit v0.5.0
+# Network Toolkit v0.6.0
 
 [English](README.en.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
@@ -23,9 +23,20 @@ cargo run -p ntk -- example.com --dns A --servers 127.0.0.1,127.0.0.2 --redact
 cargo run -p ntk -- 127.0.0.1 --dns PTR
 cargo run -p ntk -- 127.0.0.1 --trace --timeout 30 --redact
 cargo run -p ntk -- --traffic
+echo '{"url":"http://127.0.0.1:8080","method":"GET"}' | cargo run -p ntk -- --tool http
+echo '{"url":"ws://127.0.0.1:8080","body":"hello"}' | cargo run -p ntk -- --tool ws
+echo '[1,2]' | cargo run -p ntk -- --tool json
+echo '0xc0000201' | cargo run -p ntk -- --tool ip
+cargo run -p ntk -- --tool hosts
+cargo run -p ntk -- --tool routes
+cargo run -p ntk -- --tool arp
 npm ci
 npm run tauri -- dev
 ```
+
+「開發工具」支援單次 HTTP(S) API 請求與 WebSocket 文字收發，以及離線 JSON 排版、壓縮、IP 轉換和唯讀 Hosts、路由表、IPv4 ARP 快取。CLI 以 `--tool` 選擇，HTTP 與 WebSocket 從標準輸入讀取 JSON 物件。HTTP 可選填 `method`（預設 GET）、`headers`（每行一個標頭）及 `body` 字串。WebSocket 可選填 `body`；留空只接收，讀取第一則資料訊息後關閉。直連且不跟隨轉址，HTTP 本文及 WebSocket 訊息上限 1 MiB。JSON 輸入上限 1 MiB，輸出上限 4 MiB。請求與結果不寫入歷史，輸入仍會傳送至指定服務，輸出可能含機密，請勿在指令或範例中放入真實權杖。
+
+`json`、`compact` 和 `ip` 從標準輸入讀取原文。IP 支援十進位、`0x` 十六進位及 `0b` 二進位，加 `v6:` 將小整數轉為 IPv6。Linux 查詢路由及鄰居需安裝 iproute2。
 
 桌面版「服務監控」支援 TCP、TLS 或 HTTP(S) 根網址。儲存收藏會把服務位址、模式和間隔寫入應用程式本機資料目錄的 SQLite（services.sqlite3，未加密）。不接受帳密、非根路徑、查詢或片段。每次手動啟動一個服務，每階段限時 5 秒，完成後等待 5–3600 秒再試。可用率是最近 1,000 筆已完成檢查中沒有 Failed 的比例，405 警告計為可達。取消不記錄未完成的檢查。刪除收藏會刪除其歷史。
 

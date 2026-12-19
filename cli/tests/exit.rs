@@ -42,3 +42,18 @@ fn cidr_is_offline_and_exclusive() {
         assert_eq!(output.status.code(), Some(2));
     }
 }
+
+#[test]
+fn tools_never_fall_through_to_diagnosis() {
+    for args in [
+        ["--tool", "hosts", "localhost"],
+        ["--tool", "ip", "--local"],
+        ["--tool", "http", "--watch"],
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_ntk"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+    }
+}
