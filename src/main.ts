@@ -5,10 +5,11 @@ import "./style.css";
 import { isTauri, invoke } from "@tauri-apps/api/core";
 import { english } from "./i18n";
 
+import { checkService } from "./smoke";
+
 createApp(App).mount("#app");
 
-// Explicit offline check for the packaged native webview and IPC bridge.
-async function smoke() {
+async function smoke(port: number) {
   const original = english.value;
   let passed = false;
   try {
@@ -23,6 +24,7 @@ async function smoke() {
       )
         throw Error("navigation");
     }
+    if (port) await checkService(port);
     const result = await invoke<string>("cidr", { input: "192.0.2.1/31" });
     passed = result.includes("192.0.2.0 – 192.0.2.1");
   } finally {
@@ -32,6 +34,6 @@ async function smoke() {
   }
 }
 if (isTauri())
-  invoke<boolean>("smoke_mode").then((enabled) => {
-    if (enabled) void smoke();
+  invoke<number | null>("smoke_port").then((port) => {
+    if (port !== null) void smoke(port);
   });

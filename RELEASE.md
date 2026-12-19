@@ -5,6 +5,7 @@
 ## 繁體中文發行說明
 
 - 桌面版可切換繁體中文與英文，改善鍵盤焦點、頁面導覽、對比和小視窗排版。持續 Ping 的逐筆結果可直接閱讀。
+- 修正 Windows 最佳化版本的診斷與監控指令可能卡住的問題。驗證程式會對套件內的桌面程式執行本機 HTTP 測試，確認缺欄位能快速回錯，後續診斷、狀態轉換、停止、重啟與 CIDR 計算均可完成。CIDR 計算成功後焦點會移至結果。
 - 啟用通知後，服務中斷和恢復會顯示在視窗內。Windows 也會嘗試送出原生通知。系統接受請求仍可能因通知設定或專注模式而不顯示橫幅。
 - 收藏與歷史沿用本機 SQLite。收藏存有服務位址，請保護資料目錄。診斷報告可匿名複製，開發工具及本機查詢畫面可能包含敏感資訊。
 - 使用下列驗證流程核對受測提交、三平台套件及發行者簽章。任何未驗證項目都應保留候選標示。請勿把憑證、私鑰、簽章密碼或本機測試資料提交至倉庫。
@@ -14,6 +15,7 @@
 **Candidate only. No signed public release is verified.** CI stages test artifacts and never publishes a tag or release.
 
 - Switch the desktop app between Traditional Chinese and English. Navigation, keyboard focus, contrast and narrow layouts have been revised. Ping samples are also available as text.
+- Fixed a Windows release build hang when dispatching diagnosis and monitoring commands. Successful CIDR calculations move keyboard focus to the result.
 - Opt-in monitoring alerts show service failures and recovery in the app. A successful Windows notification API call does not confirm a visible banner.
 - The local SQLite schema is unchanged. Protect the data directory because favorites contain addresses. Anonymous reports exclude targets. Developer and local views may display sensitive data.
 
@@ -34,7 +36,9 @@ cargo build -p ntk --release --locked
 | macOS | `npm run tauri -- build --bundles app` | `python3 scripts/verify_candidate.py` |
 | Ubuntu | `npm run tauri -- build --bundles deb` | `xvfb-run -a dbus-run-session -- python3 scripts/verify_candidate.py` |
 
-The script checks CLI version and offline IPv4/IPv6 results. It launches the desktop executable twice from the extracted NSIS or Debian payload or the macOS bundle. The WebView switches both languages, verifies navigation and calls Rust over IPC. The script copies candidate files and SHA256SUMS to `target/release/candidate`. CI retains the candidate archive for seven days. Use a fresh output directory for each build. Preserve executable permissions when distributing Unix tools.
+The script checks CLI version and offline IPv4/IPv6 results. It launches the desktop executable twice from the extracted NSIS or Debian payload or the macOS bundle. The WebView switches both languages, verifies navigation and calls Rust over IPC. On the first launch, a temporary HTTP server on 127.0.0.1 checks five HEAD requests. The WebView requires a missing-field diagnosis error within three seconds, a valid 204 diagnosis, then 204 → 503 → 204 with matching monitor transitions. It cancels, starts again, checks one more 204, cancels and checks stored history and CIDR. The smoke process uses an in-memory SQLite database and disables notifications for these checks. A second launch checks offline startup. Each launch has a 60-second process timeout. Windows CI also runs the same checks on the standalone release executable.
+
+The script copies candidate files and SHA256SUMS to `target/release/candidate`. CI retains the candidate archive for seven days. Use a fresh output directory for each build. Preserve executable permissions when distributing Unix tools.
 
 Before release, test installation, upgrade, removal, tray controls, notifications, high zoom and keyboard-only operation on clean machines. Check with Narrator, VoiceOver and Orca. Confirm that saved data is retained during upgrade and that no personal data appears in files for distribution.
 

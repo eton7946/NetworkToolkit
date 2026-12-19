@@ -75,4 +75,4 @@ npm run tauri -- build --no-bundle
 python scripts/verify_candidate.py --smoke-only
 ```
 
-測試使用 loopback 與測試專用 CA 驗證 TCP、TLS 和 HTTP，無須公網服務。可執行檔在 `target/release`。
+測試使用 loopback 與測試專用 CA 驗證 TCP、TLS 和 HTTP，無須公網服務。可執行檔在 `target/release`。驗證腳本會以獨立記憶體資料庫檢查桌面版的錯誤回應、HTTP 診斷、監控中斷與恢復、停止、重啟和 CIDR，每次啟動上限 60 秒。

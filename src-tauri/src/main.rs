@@ -144,9 +144,18 @@ fn tray_language(app: tauri::AppHandle, english: bool) -> Result<(), String> {
     }
     Ok(())
 }
-#[tauri::command]
 fn smoke_mode() -> bool {
     std::env::args_os().any(|a| a == "--smoke-test")
+}
+// None is a normal launch. Zero keeps the original offline smoke check.
+#[tauri::command]
+fn smoke_port() -> Option<u16> {
+    smoke_mode().then(|| {
+        std::env::var("NTK_SMOKE_PORT")
+            .ok()
+            .and_then(|port| port.parse().ok())
+            .unwrap_or_default()
+    })
 }
 #[tauri::command]
 fn smoke_complete(app: tauri::AppHandle, passed: bool) {
@@ -189,6 +198,8 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 fn main() {
+    // Keep the process-private in-memory database alive between smoke commands.
+    let _smoke_db = smoke_mode().then(|| history::smoke_db().expect("smoke database"));
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
@@ -201,7 +212,7 @@ fn main() {
             generation: watch::channel(0).0,
         })
         .invoke_handler(tauri::generate_handler![
-            smoke_mode,
+            smoke_port,
             smoke_complete,
             tray_language,
             begin,

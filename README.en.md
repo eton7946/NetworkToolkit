@@ -62,4 +62,4 @@ Completed reports exit 0 by default. For a single diagnosis, `--strict` exits 1 
 
 Copy or use --redact for a report without addresses or URLs. Ports, status and timing remain. Local output and the screen can contain private data. Avoid secrets in URLs as requests reach the destination and shell history may persist.
 
-After npm ci, run npm run build, cargo test --workspace (loopback fixtures with a private test CA), cargo build -p ntk --release and npm run tauri -- build --no-bundle. Binaries appear in target/release. Run `python scripts/verify_candidate.py --smoke-only` to check native startup and IPC.
+After npm ci, run npm run build, cargo test --workspace (loopback fixtures with a private test CA), cargo build -p ntk --release and npm run tauri -- build --no-bundle. Binaries appear in target/release. Run `python scripts/verify_candidate.py --smoke-only` to check native startup, IPC error handling, HTTP diagnosis, service failure and recovery, stop, restart and CIDR. The loopback test uses an isolated in-memory database and limits each launch to 60 seconds.

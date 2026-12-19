@@ -49,7 +49,13 @@ fn init(db: Connection) -> rusqlite::Result<Connection> {
  CREATE INDEX IF NOT EXISTS history_service ON history(service,id);")?;
     Ok(db)
 }
+pub fn smoke_db() -> rusqlite::Result<Connection> {
+    init(Connection::open("file:ntk-smoke?mode=memory&cache=shared")?)
+}
 fn open(app: &AppHandle) -> Result<Connection, String> {
+    if super::smoke_mode() {
+        return smoke_db().map_err(db_error);
+    }
     Connection::open(directory(app)?.join("services.sqlite3"))
         .and_then(init)
         .map_err(db_error)

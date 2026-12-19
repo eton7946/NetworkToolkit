@@ -1,5 +1,7 @@
 """Validate a local native candidate without publishing or granting signing trust."""
 import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 import os
 import hashlib
 import json
@@ -36,9 +38,34 @@ def native(cli, app):
     check(run(cli, "--version").decode().strip() == f"ntk {VERSION}", "CLI version")
     for block in ["192.0.2.0/31", "2001:db8::1/128"]:
         check(block.encode() in run(cli, "--cidr", block), "CLI CIDR")
-    for _ in range(2):
-        run(app, "--smoke-test")
-    print("Native CLI, webview, language switch, IPC and restart passed")
+    # Two launches exercise startup and restart. Only the first uses loopback.
+    expected = [204, 204, 503, 204, 204]
+    requests = []
+
+    class Fixture(BaseHTTPRequestHandler):
+        def do_HEAD(self):
+            index = len(requests)
+            requests.append(self.path)
+            self.send_response(expected[index] if index < len(expected) else 500)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            subprocess.run([app, "--smoke-test"], check=True, timeout=60,
+                           env={**os.environ, "NTK_SMOKE_PORT": str(server.server_port)})
+        finally:
+            server.shutdown()
+            worker.join(timeout=2)
+    check(requests == ["/"] * len(expected), "Unexpected loopback HEAD sequence")
+    subprocess.run([app, "--smoke-test"], check=True, timeout=60,
+                   env={**os.environ, "NTK_SMOKE_PORT": "0"})
+    print("Native CLI, WebView, languages, invalid/valid diagnosis, "
+          "HTTP 204/503/204, cancel, restart and CIDR passed")
 
 
 def require_signatures(files, bundle):

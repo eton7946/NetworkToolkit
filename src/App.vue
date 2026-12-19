@@ -2,7 +2,7 @@
 import { t, english, diagnosticText, localText } from "./i18n";
 import DeveloperPanel from "./Developer.vue";
 import HistoryPanel from "./History.vue";
-import { ref, computed } from "vue";
+import { ref, computed, nextTick } from "vue";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import {
   Activity,
@@ -130,6 +130,7 @@ const stages = computed(() => {
     ...(web ? [secure ? "HTTPS" : "HTTP"] : []),
   ];
 });
+const resultPanel = ref<HTMLElement>();
 let stopped = false;
 let generation = 0;
 let cancellation: Promise<void> | undefined;
@@ -161,6 +162,8 @@ async function run() {
     const current = ++generation;
     if (tab.value === 4) {
       info.value = await invoke<string>("cidr", { input: input.value });
+      await nextTick();
+      resultPanel.value?.focus();
       return;
     }
     const args = {
@@ -573,7 +576,7 @@ async function copy() {
         </div>
       </section>
       <section v-if="tab === 2 || tab === 4 || tab === 5">
-        <pre tabindex="0" role="status">{{
+        <pre ref="resultPanel" tabindex="0" role="status">{{
           localText(tab, info) ||
           (tab === 4
             ? t("等待計算", "Ready to calculate")

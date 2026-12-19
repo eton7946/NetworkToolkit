@@ -193,7 +193,9 @@ impl Plan {
         port: Option<u16>,
         limit: Duration,
     ) -> Result<Report, String> {
-        self.execute(input, port, limit, system_config).await
+        // The nested HTTP/TLS future is large. Keep it out of both Tauri
+        // command futures (diagnose and follow) on the Windows dispatch stack.
+        Box::pin(self.execute(input, port, limit, system_config)).await
     }
     async fn execute(
         self,
