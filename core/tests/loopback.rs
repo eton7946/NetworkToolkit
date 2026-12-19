@@ -10,7 +10,7 @@ async fn stalled_http_does_not_hide_tcp() {
     let result = diagnose(&url, None, Duration::from_millis(500))
         .await
         .unwrap();
-    assert!(result.steps[2].ok);
+    assert!(result.steps[2].status == ntk_core::Status::Passed);
     assert_eq!(result.steps[3].detail, "逾時");
 }
 

@@ -1,8 +1,8 @@
 use clap::Parser;
-use ntk_core::{diagnose, local, sample};
+use ntk_core::{cancellable, diagnose, local, sample, Status, Window};
 use std::time::Duration;
 #[derive(Parser)]
-#[command(about = "單一主機診斷 · Ctrl+C 取消")]
+#[command(version, about = "單一主機診斷 · Ctrl+C 取消")]
 struct Args {
     #[arg(required_unless_present = "local", conflicts_with = "local")]
     target: Option<String>,
@@ -16,27 +16,30 @@ struct Args {
     local: bool,
     #[arg(long)]
     redact: bool,
+    /// 完成診斷後若有失敗步驟，回傳 1
+    #[arg(long,conflicts_with_all=["watch","local"])]
+    strict: bool,
 }
-async fn run(a: Args) -> Result<(), String> {
+async fn run(a: Args) -> Result<bool, String> {
     let Some(host) = a.target else {
         println!("{}", local(a.port).await?);
-        return Ok(());
+        return Ok(true);
     };
     let limit = Duration::from_secs(a.timeout);
     if a.watch {
-        let (mut total, mut ok, mut sum) = (0u128, 0u128, 0u128);
+        let mut window = Window::default();
         loop {
-            let s = sample(&host, limit).await?;
-            total += 1;
-            if s.ok {
-                ok += 1;
-                sum += s.ms
-            }
+            let step = sample(&host, limit).await?;
+            let line = step.line(false);
+            window.record(step);
+            let average = window
+                .average_ms
+                .map(|n| format!("{n} ms"))
+                .unwrap_or_else(|| "—".into());
             println!(
-                "{} {} ms · 成功 {ok}/{total} · 平均 {} ms",
-                s.detail,
-                s.ms,
-                sum / ok.max(1)
+                "{line} · 最近成功 {}/{} · 平均程序耗時 {average}",
+                window.passed,
+                window.samples.len()
             );
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
@@ -45,24 +48,30 @@ async fn run(a: Args) -> Result<(), String> {
     if a.redact {
         print!("{}", r.text)
     } else {
-        for s in r.steps {
-            println!(
-                "{} {} {} ms {} {}",
-                if s.ok { "✓" } else { "!" },
-                s.name,
-                s.ms,
-                s.detail,
-                s.hint
-            )
+        for s in &r.steps {
+            println!("{}", s.line(false));
         }
     }
     println!("總耗時 {} ms", r.ms);
-    Ok(())
+    Ok(!a.strict || !r.steps.iter().any(|s| s.status == Status::Failed))
 }
-#[tokio::main]
-async fn main() -> std::process::ExitCode {
-    tokio::select! {
-    _=tokio::signal::ctrl_c()=>std::process::ExitCode::from(130),
-    r=run(Args::parse())=>match r{Ok(())=>std::process::ExitCode::SUCCESS,Err(e)=>{eprintln!("{e}");std::process::ExitCode::FAILURE}}
+fn main() -> std::process::ExitCode {
+    use std::process::ExitCode;
+    let args = Args::parse();
+    let runtime = tokio::runtime::Runtime::new().expect("Tokio");
+    let result = runtime.block_on(cancellable(tokio::signal::ctrl_c(), run(args)));
+    // A blocking OS resolver may continue after its caller is cancelled.
+    runtime.shutdown_timeout(Duration::from_millis(100));
+    match result {
+        Err(code) => {
+            eprintln!("[{code:?}] {}", code.message());
+            ExitCode::from(130)
+        }
+        Ok(Ok(true)) => ExitCode::SUCCESS,
+        Ok(Ok(false)) => ExitCode::FAILURE,
+        Ok(Err(e)) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
     }
 }
