@@ -20,7 +20,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev iputils-ping iproute2 xvfb xauth dbus-x11
-      - run: node --test scripts/webview_probe.test.mjs
+      - run: node --test scripts/webview_probe.test.mjs scripts/monitor_fixture.test.mjs
       - run: npm ci
       - run: npm run build
       - run: cargo test --workspace --locked
@@ -57,7 +57,7 @@ jobs:
         shell: pwsh
         env:
           NTK_RUNNER: ${{ runner.environment }}
-        run: ./scripts/windows_lifecycle.ps1
+        run: node scripts/monitor_fixture.mjs
       - name: Verify standalone Windows release IPC over loopback
         if: runner.os == 'Windows'
         timeout-minutes: 3

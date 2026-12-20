@@ -1,3 +1,4 @@
+param([Parameter(Mandatory)][ValidateRange(1,65535)][int]$MonitorPort)
 # Never target a workstation, a self-hosted runner or an existing installation.
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:NTK_RUNNER -ne 'github-hosted' -or
@@ -58,7 +59,7 @@ function Remove-Candidate([switch]$Purge) {
     if ($Purge -and ($left.settings -or $left.localData -or $left.roamingData)) { throw 'Purge left app data' }
 }
 function Test-Desktop([string]$Stage) {
-    node scripts/installed_windows.mjs $Stage
+    node scripts/installed_windows.mjs $Stage $MonitorPort
     if ($LASTEXITCODE) { throw "Installed UI failed at $Stage" }
 }
 

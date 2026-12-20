@@ -1,8 +1,10 @@
 param(
     [Parameter(Mandatory)][int]$AppId,
-    [Parameter(Mandatory)][ValidateSet('previous','upgrade','reinstall')][string]$Stage
+    [Parameter(Mandatory)][ValidateSet('previous','upgrade','reinstall')][string]$Stage,
+    [Parameter(Mandatory)][ValidateRange(1,65535)][int]$MonitorPort
 )
 $ErrorActionPreference = 'Stop'
+$target = "http://127.0.0.1:$MonitorPort"
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:NTK_RUNNER -ne 'github-hosted' -or
     $env:GITHUB_REPOSITORY -ne 'eton7946/NetworkToolkit') { throw 'Disposable hosted Windows runner required' }
 
@@ -121,14 +123,14 @@ Write-Output "$Stage native UIA: installed window with eight tools"
 if ($Stage -eq 'upgrade') { Test-Cidr }
 Invoke-Button $tabs[6]
 if (!$english) {
-    Set-Field '服務根網址或主機' Edit 'http://127.0.0.1:49829'
+    Set-Field '服務根網址或主機' Edit $target
     Set-Field '間隔（秒）' Spinner '5'
     Invoke-Button '儲存收藏'
 }
 $label = $english ? 'Favorites' : '已收藏服務'
 Wait-Check 'loopback favorite' {
     $combo = Find-Control $label ComboBox
-    $combo -and $combo.GetCurrentPattern($valuePattern).Current.Value.Contains('http://127.0.0.1:49829')
+    $combo -and $combo.GetCurrentPattern($valuePattern).Current.Value.Split(' · ').Contains($target)
 } | Out-Null
 Write-Output "$Stage native UIA: loopback favorite visible"
 if ($Stage -eq 'upgrade') {

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { createServer } from "node:http";
 import { join } from "node:path";
 import { probe, readEndpoint } from "./webview_probe.mjs";
 import { DatabaseSync } from "node:sqlite";
@@ -19,17 +18,10 @@ const file = join(
   "io.github.eton7946.networktoolkit",
   "services.sqlite3",
 );
-const target = "http://127.0.0.1:49829";
-const requests = [];
-const server = createServer((req, res) => {
-  requests.push(req.method);
-  res.writeHead(requests.length === 2 ? 503 : 204);
-  res.end();
-});
-if (stage === "upgrade") {
-  server.listen(49829, "127.0.0.1");
-  await once(server, "listening");
-}
+const port = Number(process.argv[3]);
+assert(Number.isInteger(port) && port >= 1 && port <= 65535);
+const target = "http://127.0.0.1:" + port;
+console.log(stage, "checking favorite", target);
 
 async function until(description, predicate, timeout = 15000) {
   const deadline = Date.now() + timeout;
@@ -185,19 +177,24 @@ async function monitor() {
   await expect(
     "document.querySelector('section button.go') && document.querySelectorAll('tbody tr').length===4",
   );
-  assert.deepEqual(requests, ["HEAD", "HEAD", "HEAD"]);
   if ((await observed)[0] !== 0)
     console.warn("Shell toast observation unavailable");
 }
 async function nativeUI() {
   const driver = spawn(
     "pwsh",
-    ["-NoProfile", "-File", "scripts/installed_ui.ps1", String(app.pid), stage],
+    [
+      "-NoProfile",
+      "-File",
+      "scripts/installed_ui.ps1",
+      String(app.pid),
+      stage,
+      String(port),
+    ],
     { stdio: "inherit", windowsHide: true },
   );
   const [code] = await once(driver, "exit");
   assert.equal(code, 0, stage + " native Windows UI Automation failed");
-  if (stage === "upgrade") assert.deepEqual(requests, ["HEAD", "HEAD", "HEAD"]);
 }
 
 async function webUI(address) {
@@ -218,7 +215,9 @@ async function webUI(address) {
     );
   }
   await expect(
-    "document.querySelector('section option')?.textContent.includes('127.0.0.1:49829')",
+    "document.querySelector('section option')?.textContent.split(' · ').includes('" +
+      target +
+      "')",
   );
   if (stage !== "previous") {
     await expect("document.querySelector('tbody')?.innerText.includes('201')");
@@ -301,7 +300,6 @@ try {
   assert.equal(app.exitCode, null, "Installed app exited before completion");
 } finally {
   socket?.close();
-  server.close();
   if (app.exitCode === null) app.kill();
   await closed;
   await delay(1800);
