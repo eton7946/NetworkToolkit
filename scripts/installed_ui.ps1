@@ -72,7 +72,11 @@ function Wait-KeyboardTrace([string]$Expected) {
     Write-Host "WebView event sequence verified $Expected"
 }
 
-function Send-TestKey([string]$Key) {
+. (Join-Path $PSScriptRoot 'cidr_focus.ps1')
+function Send-TestKey([string]$Key, [int]$Round, [string]$Value) {
+    Wait-Check "foreground, UIA and WebView focus before $Key round $Round" {
+        [KeyboardProbe]::OwnsFocus($handle) -and (Test-CidrKeyTarget $Key $Round $Value)
+    } | Out-Null
     [KeyboardProbe]::Press($handle, $Key, $Route)
     Write-Host "$Route $Key queued down/up"
 }
@@ -92,18 +96,11 @@ function Test-Cidr {
         Invoke-Button 'CIDR'
         $round = 0
         foreach ($value in 'bad','192.0.2.1/31') {
-            $field = Get-Control 'Address and prefix' Edit
-            $field.GetCurrentPattern($valuePattern).SetValue($value)
-            $field.SetFocus()
-            Wait-Check 'foreground app and focused address input' {
-                [KeyboardProbe]::OwnsFocus($handle) -and (Find-Control 'Address and prefix' Edit).Current.HasKeyboardFocus
-            } | Out-Null
-            if ($round -eq 0) {
-                Wait-Check 'WebView document and active input focus' { Find-Control 'Keys:input:none:none' Text } | Out-Null
-            }
             $round++
+            $field = Get-Control 'Address and prefix' Edit
+            Set-CidrInput $field $value $round
             Write-FocusEvidence 'Before Tab'
-            Send-TestKey 'Tab'
+            Send-TestKey 'Tab' $round $value
             # This marker requires trusted Tab on the focused input followed by
             # focusin on the active Calculate button. Enter on the field cannot pass.
             Wait-KeyboardTrace "CIDR:${round}:button"
@@ -114,7 +111,7 @@ function Test-Cidr {
             Write-FocusEvidence 'After Tab'
             $button = Get-Control 'Calculate' Button
             if (!$button.Current.IsKeyboardFocusable) { throw 'Calculate is not keyboard focusable' }
-            Send-TestKey 'Enter'
+            Send-TestKey 'Enter' $round $value
             if ($value -eq 'bad') {
                 Wait-KeyboardTrace "CIDR:${round}:error"
                 Get-Control 'Enter a valid IPv4 or IPv6 prefix, e.g. 192.0.2.1/24' Text | Out-Null

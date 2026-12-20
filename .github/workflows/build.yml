@@ -33,7 +33,9 @@ jobs:
       - name: Test lifecycle failure isolation
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/lifecycle_checks.test.ps1
+        run: |
+          ./scripts/lifecycle_checks.test.ps1
+          ./scripts/cidr_focus.test.ps1
       - run: npm ci
       - run: npm run build
       - run: cargo test --workspace --locked
