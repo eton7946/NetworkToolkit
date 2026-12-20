@@ -58,8 +58,12 @@ function Remove-Candidate([switch]$Purge) {
     }
     if ($Purge -and ($left.settings -or $left.localData -or $left.roamingData)) { throw 'Purge left app data' }
 }
-function Test-Desktop([string]$Stage) {
-    node scripts/installed_windows.mjs $Stage $MonitorPort
+function Test-KeyboardControl {
+    pwsh -NoProfile -File scripts/keyboard_control.ps1
+    if ($LASTEXITCODE) { throw 'Independent keyboard control failed' }
+}
+function Test-Desktop([string]$Stage, [string]$Route) {
+    node scripts/installed_windows.mjs $Stage $MonitorPort $Route
     if ($LASTEXITCODE) { throw "Installed UI failed at $Stage" }
 }
 

@@ -5,7 +5,12 @@ $db = $PSCommandPath
 $before = (Get-FileHash -LiteralPath $db).Hash
 $app = $entry = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 $steps = [Collections.Generic.List[string]]::new()
-function Test-Desktop($Stage) {
+function Test-KeyboardControl {
+    $steps.Add('control')
+    if ('control' -in $simulate) { throw 'Simulated control failure' }
+}
+function Test-Desktop($Stage, $Route) {
+    if ($Stage -eq 'keyboard') { $Stage = $Route }
     $steps.Add($Stage)
     if ($Stage -in $simulate) { throw "Simulated $Stage failure" }
 }
@@ -14,12 +19,12 @@ function Remove-Candidate([switch]$Purge) {
     $steps.Add($(if ($Purge) { 'purge' } else { 'remove' }))
 }
 
-foreach ($scenario in 'none','keyboard','upgrade,keyboard,reinstall') {
+foreach ($scenario in 'none','SendInput','Window','control,upgrade,SendInput,Window,reinstall') {
     $steps.Clear()
     $simulate = $scenario.Split(',')
     $message = ''
     try { Test-UpgradedInstallation } catch { $message = $_.Exception.Message }
-    if (($steps -join ',') -ne 'upgrade,keyboard,remove,install,reinstall,purge') {
+    if (($steps -join ',') -ne 'upgrade,control,SendInput,Window,remove,install,reinstall,purge') {
         throw "Skipped checks for $scenario"
     }
     if ($scenario -eq 'none') {

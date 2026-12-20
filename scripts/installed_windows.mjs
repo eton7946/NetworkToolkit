@@ -12,6 +12,11 @@ assert.equal(process.env.NTK_RUNNER, "github-hosted");
 assert.equal(process.env.GITHUB_REPOSITORY, "eton7946/NetworkToolkit");
 const stage = process.argv[2];
 assert(["previous", "upgrade", "keyboard", "reinstall"].includes(stage));
+const route = process.argv[4];
+if (stage === "keyboard") {
+  assert(["SendInput", "Window"].includes(route));
+  console.log("Fresh installed keyboard assessment", route);
+}
 const base = process.env.LOCALAPPDATA;
 const file = join(
   base,
@@ -223,6 +228,7 @@ async function nativeUI() {
       String(app.pid),
       stage,
       String(port),
+      ...(stage === "keyboard" ? [route] : []),
     ],
     {
       stdio: "inherit",
@@ -241,7 +247,23 @@ async function webUI(address) {
   await command("Accessibility.enable");
   await expect("document.querySelectorAll('nav button').length===8");
   console.log(stage, "installed WebView started");
-  if (stage === "keyboard") return keyboard();
+  if (stage === "keyboard") {
+    // Reset the completed native run before the additional debugger check.
+    await command("Page.enable");
+    let loaded = false;
+    socket.addEventListener("message", function onLoad(event) {
+      if (JSON.parse(event.data).method === "Page.loadEventFired") {
+        socket.removeEventListener("message", onLoad);
+        loaded = true;
+      }
+    });
+    await command("Page.reload");
+    await until("keyboard page reload", () => loaded);
+    await expect(
+      "document.getElementById('cidr-keyboard-trace')?.textContent === 'CIDR:0:ready'",
+    );
+    return keyboard();
+  }
   await evaluate("document.querySelectorAll('nav button')[6].click()");
   await expect("document.querySelector('form button.go:not(:disabled)')");
   if (stage === "previous") {
@@ -311,13 +333,17 @@ try {
     30000,
   );
   assert(browser.commandReadable, "WebView2 command line unavailable");
-  if (!browser.debugSwitch) {
+  if (stage === "keyboard") {
+    // Both native paths are mandatory even if debugging happens to be available.
+    await nativeUI();
+  }
+  if (!browser.debugSwitch && stage !== "keyboard") {
     console.log(
       stage,
       "WebView2 started without the requested debug switch; exercising the installed window via UI Automation",
     );
     await nativeUI();
-  } else {
+  } else if (browser.debugSwitch && route !== "Window") {
     let lastStatus;
     const address = await until(
       "installed WebView",

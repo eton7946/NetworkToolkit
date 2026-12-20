@@ -17,8 +17,7 @@ jobs:
         env:
           NTK_RUNNER: ${{ runner.environment }}
         run: |
-          # Defer a missing route to the installed keyboard assessment so that
-          # unrelated upgrade, notification and uninstall checks still run.
+          # Early baseline only. Repeat as a required check immediately before the installed tests.
           try { ./scripts/keyboard_control.ps1 }
           catch { Write-Warning "Native control failed: $_" }
       - uses: actions/setup-node@v4

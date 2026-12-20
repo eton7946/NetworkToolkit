@@ -90,7 +90,43 @@ export function observeCidrKeyboard() {
   const marker = document.createElement("span");
   marker.id = "cidr-keyboard-trace";
   marker.style.cssText = "position:fixed;bottom:0;left:0;pointer-events:none";
-  document.body.append(marker);
+  // Capture delivery before applying the stricter navigation predicates below.
+  // Store only fixed categories, never the typed key or the field contents.
+  const delivery = document.createElement("span");
+  delivery.style.cssText =
+    "position:fixed;bottom:2em;left:0;pointer-events:none";
+  document.body.append(marker, delivery);
+  let down = "none";
+  let up = "none";
+  function describeTarget(target: EventTarget | null) {
+    if (!(target instanceof Element)) return "other";
+    if (target.matches("form input")) return "input";
+    if (target.matches("form button.go")) return "button";
+    if (target.matches("pre[role=status]")) return "result";
+    return "other";
+  }
+  function report() {
+    const focus = document.hasFocus()
+      ? describeTarget(document.activeElement)
+      : "blurred";
+    delivery.textContent = "Keys:" + focus + ":" + down + ":" + up;
+  }
+  function receipt(event: KeyboardEvent) {
+    if (!event.isTrusted) return;
+    const key =
+      event.key === "Tab" ? "tab" : event.key === "Enter" ? "enter" : "other";
+    const detail = key + "-" + describeTarget(event.target);
+    if (event.type === "keydown") {
+      down = detail;
+      up = "none";
+    } else up = detail;
+    report();
+  }
+  window.addEventListener("keydown", receipt, true);
+  window.addEventListener("keyup", receipt, true);
+  for (const type of ["focus", "blur", "focusin"])
+    window.addEventListener(type, report, true);
+  report();
   let round = 0;
   let phase = "ready";
   function record(next: string) {

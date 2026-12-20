@@ -56,6 +56,4 @@ foreach ($route in 'SendInput','Window') {
         if (Test-Route $route) { $verified += $route }
     } catch { Write-Warning "$route control failed - $_" }
 }
-if (!$verified.Count) { throw 'Neither route delivered both keys to the independent control' }
-Write-Host "Using $($verified[0]) for the installed WebView"
-"NTK_KEY_ROUTE=$($verified[0])" | Add-Content -LiteralPath $env:GITHUB_ENV
+if ($verified.Count -ne 2) { throw "Native control verified only: $($verified -join ', ')" }

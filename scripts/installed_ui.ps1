@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][int]$AppId,
     [Parameter(Mandatory)][ValidateSet('previous','upgrade','keyboard','reinstall')][string]$Stage,
-    [Parameter(Mandatory)][ValidateRange(1,65535)][int]$MonitorPort
+    [Parameter(Mandatory)][ValidateRange(1,65535)][int]$MonitorPort,
+    [ValidateSet('SendInput','Window')][string]$Route
 )
 $ErrorActionPreference = 'Stop'
 $target = "http://127.0.0.1:$MonitorPort"
@@ -62,9 +63,8 @@ function Write-FocusEvidence([string]$Phase) {
     $textType = [System.Windows.Automation.PropertyCondition]::new($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
     $event = $window.FindAll($descendants, $textType) |
         ForEach-Object { $_.Current.Name } |
-        Where-Object { $_ -match '^CIDR:[0-9]+:[a-z]+$' } |
-        Select-Object -First 1
-    Write-Host "$Phase app=$handle foreground=$([KeyboardProbe]::GetForegroundWindow()) nativeFocus=$([KeyboardProbe]::FocusWindow()) ownsFocus=$([KeyboardProbe]::OwnsFocus($handle)) UIA=$($focused -join ',') input=$($field.Current.HasKeyboardFocus) calculate=$($calculate.Current.HasKeyboardFocus) trace=$event"
+        Where-Object { $_ -match '^(CIDR:[0-9]+:[a-z]+|Keys:[a-z]+:[a-z-]+:[a-z-]+)$' }
+    Write-Host "$Phase app=$handle foreground=$([KeyboardProbe]::GetForegroundWindow()) nativeFocus=$([KeyboardProbe]::FocusWindow()) ownsFocus=$([KeyboardProbe]::OwnsFocus($handle)) UIA=$($focused -join ',') input=$($field.Current.HasKeyboardFocus) calculate=$($calculate.Current.HasKeyboardFocus) trace=$($event -join ' ') $([KeyboardProbe]::FocusDetails($handle))"
 }
 
 function Wait-KeyboardTrace([string]$Expected) {
@@ -73,16 +73,16 @@ function Wait-KeyboardTrace([string]$Expected) {
 }
 
 function Send-TestKey([string]$Key) {
-    [KeyboardProbe]::Press($handle, $Key, $env:NTK_KEY_ROUTE)
-    Write-Host "$env:NTK_KEY_ROUTE $Key queued down/up"
+    [KeyboardProbe]::Press($handle, $Key, $Route)
+    Write-Host "$Route $Key queued down/up"
 }
 
 function Test-Cidr {
     Add-Type -Path (Join-Path $PSScriptRoot 'KeyboardProbe.cs')
     $handle = $app.MainWindowHandle
     Write-Host "Keyboard session=$($app.SessionId) interactive=$([Environment]::UserInteractive)"
-    Write-Host "$([KeyboardProbe]::Desktops()) route=$env:NTK_KEY_ROUTE"
-    if ($env:NTK_KEY_ROUTE -notin 'SendInput','Window') { throw 'No verified keyboard route from native control' }
+    Write-Host "$([KeyboardProbe]::Desktops()) route=$Route"
+    if ($Route -notin 'SendInput','Window') { throw 'Missing native keyboard route' }
     Write-FocusEvidence 'Initial'
     try {
         if ([KeyboardProbe]::GetForegroundWindow() -ne $handle) {
@@ -98,6 +98,9 @@ function Test-Cidr {
             Wait-Check 'foreground app and focused address input' {
                 [KeyboardProbe]::OwnsFocus($handle) -and (Find-Control 'Address and prefix' Edit).Current.HasKeyboardFocus
             } | Out-Null
+            if ($round -eq 0) {
+                Wait-Check 'WebView document and active input focus' { Find-Control 'Keys:input:none:none' Text } | Out-Null
+            }
             $round++
             Write-FocusEvidence 'Before Tab'
             Send-TestKey 'Tab'

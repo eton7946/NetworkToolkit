@@ -17,7 +17,12 @@ function Test-UpgradedInstallation {
         Write-Output 'Upgrade preserved SQLite byte for byte'
     }
     Invoke-Assessment 'upgraded history and notifications' { Test-Desktop 'upgrade' }
-    Invoke-Assessment 'CIDR keyboard' { Test-Desktop 'keyboard' }
+    # Compare the input desktop now, after the long build and installer runs.
+    # A fresh app and in-memory database per route prevent stale focus/trace state.
+    Invoke-Assessment 'native keyboard control' { Test-KeyboardControl }
+    foreach ($route in 'SendInput','Window') {
+        Invoke-Assessment "CIDR keyboard $route" { Test-Desktop 'keyboard' $route }
+    }
 
     $after = $null
     try { $after = (Get-FileHash -LiteralPath $db).Hash }
