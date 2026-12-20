@@ -32,6 +32,7 @@ export async function withMonitorFixture(run) {
 }
 
 if (import.meta.main) {
+  let outcome;
   await withMonitorFixture(async (port) => {
     console.log("Monitoring fixture listening on 127.0.0.1:" + port);
     const lifecycle = spawn(
@@ -45,8 +46,9 @@ if (import.meta.main) {
       ],
       { stdio: "inherit", windowsHide: true },
     );
-    const [code, signal] = await once(lifecycle, "exit");
-    assert.equal(code, 0, "Windows lifecycle failed: " + (signal ?? code));
+    outcome = await once(lifecycle, "exit");
   });
   console.log("Monitor HEAD 204, 503, 204 verified; loopback listener closed");
+  const [code, signal] = outcome;
+  assert.equal(code, 0, "Windows lifecycle failed: " + (signal ?? code));
 }

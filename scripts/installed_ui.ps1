@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][int]$AppId,
-    [Parameter(Mandatory)][ValidateSet('previous','upgrade','reinstall')][string]$Stage,
+    [Parameter(Mandatory)][ValidateSet('previous','upgrade','keyboard','reinstall')][string]$Stage,
     [Parameter(Mandatory)][ValidateRange(1,65535)][int]$MonitorPort
 )
 $ErrorActionPreference = 'Stop'
@@ -8,7 +8,7 @@ $target = "http://127.0.0.1:$MonitorPort"
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:NTK_RUNNER -ne 'github-hosted' -or
     $env:GITHUB_REPOSITORY -ne 'eton7946/NetworkToolkit') { throw 'Disposable hosted Windows runner required' }
 
-Add-Type -AssemblyName UIAutomationTypes,UIAutomationClient,WindowsBase,System.Windows.Forms
+Add-Type -AssemblyName UIAutomationTypes,UIAutomationClient,WindowsBase
 $ui = [System.Windows.Automation.AutomationElement]
 $descendants = [System.Windows.Automation.TreeScope]::Descendants
 $valuePattern = [System.Windows.Automation.ValuePattern]::Pattern
@@ -47,30 +47,64 @@ function Set-Field([string]$Name, [string]$Kind, [string]$Value) {
     $element = Get-Control $Name $Kind
     $element.GetCurrentPattern($valuePattern).SetValue($Value)
 }
+function Write-FocusEvidence([string]$Phase) {
+    # Only inspect controls inside this app. Do not print text from other windows.
+    $focused = $window.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new($ui::HasKeyboardFocusProperty, $true))
+    $kind = if ($focused) { $focused.Current.ControlType.ProgrammaticName } else { 'none' }
+    $label = if ($focused -and $focused.Current.Name -in 'Address and prefix','Calculate','CIDR') { $focused.Current.Name } else { '-' }
+    $globalFocus = $ui::FocusedElement
+    $same = $focused -and $globalFocus -and [System.Windows.Automation.Automation]::Compare($focused, $globalFocus)
+    Write-Host "$Phase app=$handle foreground=$([KeyboardProbe]::GetForegroundWindow()) nativeFocus=$([KeyboardProbe]::FocusWindow()) ownsFocus=$([KeyboardProbe]::OwnsFocus($handle)) UIA=$kind label=$label globalMatches=$same"
+}
+
+function Send-TestKey([string]$Key, [string]$Label, [string]$Kind) {
+    Write-FocusEvidence "Before $Key"
+    $source = Find-Control $Label $Kind
+    if (!$source -or !$source.Current.HasKeyboardFocus) { throw "Unexpected UIA source before $Key" }
+    [KeyboardProbe]::Press($handle, $Key)
+    Write-Host "SendInput $Key accepted 2/2 events"
+}
+
 function Test-Cidr {
-    Invoke-Button 'CIDR'
-    $field = Get-Control 'Address and prefix' Edit
-    foreach ($value in 'bad','192.0.2.1/31') {
-        $field.GetCurrentPattern($valuePattern).SetValue($value)
-        $field.SetFocus()
-        # Never send keys unless the targeted control owns keyboard focus.
-        Wait-Check 'focused address input' { $field.Current.HasKeyboardFocus } | Out-Null
-        [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
-        $calculate = Get-Control 'Calculate' Button
-        Wait-Check 'Tab to Calculate' { $calculate.Current.HasKeyboardFocus } | Out-Null
-        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-        if ($value -eq 'bad') {
-            Get-Control 'Enter a valid IPv4 or IPv6 prefix, e.g. 192.0.2.1/24' Text | Out-Null
-            Wait-Check 'invalid input focus' { $field.Current.HasKeyboardFocus } | Out-Null
-        } else {
-            Wait-Check 'focused CIDR result' {
-                $status = $window.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::StatusBar))
-                if ($status -and $status.Current.HasKeyboardFocus) {
-                    $text = $status.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text))
-                    $text -and $text.Current.Name.Contains('192.0.2.0')
-                }
-            } | Out-Null
+    Add-Type -Path (Join-Path $PSScriptRoot 'KeyboardProbe.cs')
+    $handle = $app.MainWindowHandle
+    Write-Host "Keyboard session=$($app.SessionId) interactive=$([Environment]::UserInteractive)"
+    Write-FocusEvidence 'Initial'
+    try {
+        if ([KeyboardProbe]::GetForegroundWindow() -ne $handle) {
+            Write-Host "Requested foreground=$([KeyboardProbe]::SetForegroundWindow($handle))"
         }
+        Invoke-Button 'CIDR'
+        foreach ($value in 'bad','192.0.2.1/31') {
+            $field = Get-Control 'Address and prefix' Edit
+            $field.GetCurrentPattern($valuePattern).SetValue($value)
+            $field.SetFocus()
+            Wait-Check 'foreground app and focused address input' {
+                [KeyboardProbe]::OwnsFocus($handle) -and (Find-Control 'Address and prefix' Edit).Current.HasKeyboardFocus
+            } | Out-Null
+            Send-TestKey 'Tab' 'Address and prefix' Edit
+            Wait-Check 'Tab to Calculate' {
+                (Find-Control 'Calculate' Button).Current.HasKeyboardFocus
+            } | Out-Null
+            Write-FocusEvidence 'After Tab'
+            Send-TestKey 'Enter' 'Calculate' Button
+            if ($value -eq 'bad') {
+                Get-Control 'Enter a valid IPv4 or IPv6 prefix, e.g. 192.0.2.1/24' Text | Out-Null
+                Wait-Check 'invalid input focus' { (Find-Control 'Address and prefix' Edit).Current.HasKeyboardFocus } | Out-Null
+            } else {
+                Wait-Check 'focused CIDR result' {
+                    $status = $window.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::StatusBar))
+                    if ($status -and $status.Current.HasKeyboardFocus) {
+                        $text = $status.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text))
+                        $text -and $text.Current.Name.Contains('192.0.2.0')
+                    }
+                } | Out-Null
+            }
+            Write-FocusEvidence "After Enter ($value)"
+        }
+    } catch {
+        Write-FocusEvidence 'Keyboard failure'
+        throw
     }
     Write-Output 'Native UIA: Tab and Enter, CIDR error text, input and result focus passed. No speech verification.'
 }
@@ -90,20 +124,26 @@ function Test-Alerts {
     Wait-Check 'notification opt-in' { $toggle.Current.ToggleState -eq 'On' } | Out-Null
     $outFile = Join-Path $env:RUNNER_TEMP 'ntk-toast-observation.log'
     $observer = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-File','scripts/observe_toasts.ps1' -WindowStyle Hidden -PassThru -RedirectStandardOutput $outFile
-    Invoke-Button 'Start monitoring'
-    foreach ($text in 'Service check failed','Service recovered') {
-        $result = Wait-Check $text {
-            if (Find-Control $text Text) { return 'submission accepted' }
-            if (Find-Control "$text · Notification failed" Text) { return 'submission failed' }
+    $errors = [Collections.Generic.List[string]]::new()
+    try {
+        Invoke-Button 'Start monitoring'
+        foreach ($text in 'Service check failed','Service recovered') {
+            $result = Wait-Check $text {
+                if (Find-Control $text Text) { return 'submission accepted' }
+                if (Find-Control "$text · Notification failed" Text) { return 'submission failed' }
+            }
+            Write-Output "Native UIA: $text shown in app, $result"
         }
-        Write-Output "Native UIA: $text shown in app, $result"
-    }
-    Invoke-Button 'Stop monitoring'
-    Get-Control 'Start monitoring' Button | Out-Null
-    Test-History 4
+    } catch { $errors.Add($_.Exception.Message) }
+    try {
+        Invoke-Button 'Stop monitoring'
+        Get-Control 'Start monitoring' Button | Out-Null
+    } catch { $errors.Add($_.Exception.Message) }
+    try { Test-History 4 } catch { $errors.Add($_.Exception.Message) }
     if ($observer.WaitForExit(30000) -and $observer.ExitCode -eq 0) {
         Get-Content -LiteralPath $outFile
     } else { Write-Warning 'Shell toast observation unavailable' }
+    if ($errors.Count) { throw ($errors -join ', ') }
 }
 
 $window = Wait-Check 'installed app window' {
@@ -120,7 +160,7 @@ if ($english) {
 }
 foreach ($tab in $tabs) { Get-Control $tab Button | Out-Null }
 Write-Output "$Stage native UIA: installed window with eight tools"
-if ($Stage -eq 'upgrade') { Test-Cidr }
+if ($Stage -eq 'keyboard') { Test-Cidr; return }
 Invoke-Button $tabs[6]
 if (!$english) {
     Set-Field '服務根網址或主機' Edit $target
@@ -134,6 +174,11 @@ Wait-Check 'loopback favorite' {
 } | Out-Null
 Write-Output "$Stage native UIA: loopback favorite visible"
 if ($Stage -eq 'upgrade') {
-    Test-History 1
+    $historyFailure = $null
+    try { Test-History 1 } catch {
+        $historyFailure = $_
+        Write-Warning "Initial history check failed: $_"
+    }
     Test-Alerts
+    if ($historyFailure) { throw $historyFailure }
 } elseif ($Stage -eq 'reinstall') { Test-History 4 }

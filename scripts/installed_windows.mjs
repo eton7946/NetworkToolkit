@@ -11,7 +11,7 @@ assert.equal(process.env.GITHUB_ACTIONS, "true");
 assert.equal(process.env.NTK_RUNNER, "github-hosted");
 assert.equal(process.env.GITHUB_REPOSITORY, "eton7946/NetworkToolkit");
 const stage = process.argv[2];
-assert(["previous", "upgrade", "reinstall"].includes(stage));
+assert(["previous", "upgrade", "keyboard", "reinstall"].includes(stage));
 const base = process.env.LOCALAPPDATA;
 const file = join(
   base,
@@ -21,7 +21,7 @@ const file = join(
 const port = Number(process.argv[3]);
 assert(Number.isInteger(port) && port >= 1 && port <= 65535);
 const target = "http://127.0.0.1:" + port;
-console.log(stage, "checking favorite", target);
+if (stage !== "keyboard") console.log(stage, "checking favorite", target);
 
 async function until(description, predicate, timeout = 15000) {
   const deadline = Date.now() + timeout;
@@ -106,9 +106,19 @@ async function key(key, windowsVirtualKeyCode) {
       text: type === "keyDown" && key === "Enter" ? "\r" : "",
     });
 }
+async function logFocus(phase) {
+  const state = await evaluate(`({
+    documentFocused: document.hasFocus(), tag: document.activeElement.tagName,
+    role: document.activeElement.getAttribute("role"),
+    calculate: document.activeElement.matches("form button"),
+    input: document.activeElement.matches("form input")
+  })`);
+  console.log(phase, state);
+}
 async function keyboard() {
   await command("Page.bringToFront");
-  await evaluate("document.querySelector('.locale').click()");
+  if (!(await evaluate("document.documentElement.lang === 'en'")))
+    await evaluate("document.querySelector('.locale').click()");
   await expect("document.documentElement.lang === 'en'");
   await evaluate("document.querySelectorAll('nav button')[4].focus()");
   await key("Enter", 13);
@@ -120,12 +130,15 @@ async function keyboard() {
     "document.activeElement === document.querySelector('form input')",
   );
   await command("Input.insertText", { text: "bad" });
+  await logFocus("Before Tab");
   await key("Tab", 9);
   await expect("document.activeElement.matches('form button')");
+  await logFocus("After Tab, before Enter");
   await key("Enter", 13);
   await expect(
     "document.activeElement.matches('input[aria-invalid=true]') && document.getElementById(document.activeElement.getAttribute('aria-describedby'))?.textContent.length",
   );
+  await logFocus("After Enter (invalid)");
   const tree = await command("Accessibility.getFullAXTree");
   const field = tree.nodes.find(
     (n) =>
@@ -139,11 +152,15 @@ async function keyboard() {
   );
   await evaluate("document.activeElement.select()");
   await command("Input.insertText", { text: "192.0.2.1/31" });
+  await logFocus("Before Tab");
   await key("Tab", 9);
+  await expect("document.activeElement.matches('form button')");
+  await logFocus("After Tab, before Enter");
   await key("Enter", 13);
   await expect(
     "document.activeElement.matches('pre[role=status]') && document.activeElement.innerText.includes('192.0.2.0')",
   );
+  await logFocus("After Enter (valid)");
   console.log(
     "WebView keyboard: Tab/Enter, accessible CIDR error description, input and result focus passed. No spoken output test.",
   );
@@ -191,7 +208,11 @@ async function nativeUI() {
       stage,
       String(port),
     ],
-    { stdio: "inherit", windowsHide: true },
+    {
+      stdio: "inherit",
+      windowsHide: true,
+      timeout: stage === "keyboard" ? 90000 : 120000,
+    },
   );
   const [code] = await once(driver, "exit");
   assert.equal(code, 0, stage + " native Windows UI Automation failed");
@@ -204,7 +225,7 @@ async function webUI(address) {
   await command("Accessibility.enable");
   await expect("document.querySelectorAll('nav button').length===8");
   console.log(stage, "installed WebView started");
-  if (stage === "upgrade") await keyboard();
+  if (stage === "keyboard") return keyboard();
   await evaluate("document.querySelectorAll('nav button')[6].click()");
   await expect("document.querySelector('form button.go:not(:disabled)')");
   if (stage === "previous") {
@@ -295,7 +316,13 @@ try {
       },
       Math.max(0, deadline - Date.now()),
     );
-    await webUI(address);
+    try {
+      await webUI(address);
+    } catch (error) {
+      if (stage === "keyboard" && socket?.readyState === WebSocket.OPEN)
+        await logFocus("Keyboard failure").catch(() => {});
+      throw error;
+    }
   }
   assert.equal(app.exitCode, null, "Installed app exited before completion");
 } finally {
@@ -305,27 +332,29 @@ try {
   await delay(1800);
 }
 
-const db = new DatabaseSync(file, { readOnly: stage !== "previous" });
-try {
-  const service = db
-    .prepare("SELECT id FROM favorites WHERE origin=? AND interval=5")
-    .get(target);
-  assert(service, "Missing loopback favorite");
-  if (stage === "previous") {
-    db.prepare(
-      "INSERT INTO history(service,time,ok,ms,status) VALUES(?,1700000000,1,17,201)",
-    ).run(service.id);
-    console.log(
-      "0.6.0 saved favorite through UI; seeded one synthetic SQLite history row",
+if (stage !== "keyboard") {
+  const db = new DatabaseSync(file, { readOnly: stage !== "previous" });
+  try {
+    const service = db
+      .prepare("SELECT id FROM favorites WHERE origin=? AND interval=5")
+      .get(target);
+    assert(service, "Missing loopback favorite");
+    if (stage === "previous") {
+      db.prepare(
+        "INSERT INTO history(service,time,ok,ms,status) VALUES(?,1700000000,1,17,201)",
+      ).run(service.id);
+      console.log(
+        "0.6.0 saved favorite through UI; seeded one synthetic SQLite history row",
+      );
+    }
+    const rows = db
+      .prepare("SELECT status FROM history WHERE service=? ORDER BY id")
+      .all(service.id);
+    assert.deepEqual(
+      rows.map((r) => r.status),
+      stage === "previous" ? [201] : [201, 204, 503, 204],
     );
+  } finally {
+    db.close();
   }
-  const rows = db
-    .prepare("SELECT status FROM history WHERE service=? ORDER BY id")
-    .all(service.id);
-  assert.deepEqual(
-    rows.map((r) => r.status),
-    stage === "previous" ? [201] : [201, 204, 503, 204],
-  );
-} finally {
-  db.close();
 }

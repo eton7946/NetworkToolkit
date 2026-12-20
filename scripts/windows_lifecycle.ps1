@@ -73,13 +73,5 @@ Install-Candidate $old '0.6.0'
 Test-Desktop 'previous'
 $before = (Get-FileHash -LiteralPath $db).Hash
 Install-Candidate $new $version
-if ((Get-FileHash -LiteralPath $db).Hash -ne $before) { throw 'Upgrade changed SQLite data' }
-Write-Output 'Upgrade preserved SQLite byte for byte'
-Test-Desktop 'upgrade'
-$after = (Get-FileHash -LiteralPath $db).Hash
-Remove-Candidate
-if ((Get-FileHash -LiteralPath $db).Hash -ne $after) { throw 'Default uninstall changed SQLite data' }
-Write-Output 'Default removal retained SQLite byte for byte'
-Install-Candidate $new $version
-Test-Desktop 'reinstall'
-Remove-Candidate -Purge
+. (Join-Path $PSScriptRoot 'lifecycle_checks.ps1')
+Test-UpgradedInstallation

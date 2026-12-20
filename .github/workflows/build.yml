@@ -21,11 +21,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev iputils-ping iproute2 xvfb xauth dbus-x11
       - run: node --test scripts/webview_probe.test.mjs scripts/monitor_fixture.test.mjs
+      - name: Test lifecycle failure isolation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/lifecycle_checks.test.ps1
       - run: npm ci
       - run: npm run build
       - run: cargo test --workspace --locked
       - run: cargo build -p ntk --release --locked
       - if: runner.os == 'Windows'
+        id: windows_build
         run: npm run tauri -- build --bundles nsis
       - if: runner.os == 'macOS'
         run: npm run tauri -- build --bundles app
@@ -59,7 +64,7 @@ jobs:
           NTK_RUNNER: ${{ runner.environment }}
         run: node scripts/monitor_fixture.mjs
       - name: Verify standalone Windows release IPC over loopback
-        if: runner.os == 'Windows'
+        if: "!cancelled() && steps.windows_build.outcome == 'success'"
         timeout-minutes: 3
         run: python scripts/verify_candidate.py --smoke-only
       - name: Verify packaged IPC and service monitoring (Linux)
@@ -68,5 +73,5 @@ jobs:
         run: xvfb-run -a dbus-run-session -- python scripts/verify_candidate.py
       - name: Verify packaged IPC and service monitoring (Windows and macOS)
         timeout-minutes: 4
-        if: runner.os != 'Linux'
+        if: "!cancelled() && (steps.windows_build.outcome == 'success' || (runner.os == 'macOS' && success()))"
         run: python scripts/verify_candidate.py
