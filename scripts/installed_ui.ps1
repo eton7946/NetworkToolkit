@@ -73,14 +73,16 @@ function Wait-KeyboardTrace([string]$Expected) {
 }
 
 function Send-TestKey([string]$Key) {
-    [KeyboardProbe]::Press($handle, $Key)
-    Write-Host "SendInput $Key accepted 2/2 events"
+    [KeyboardProbe]::Press($handle, $Key, $env:NTK_KEY_ROUTE)
+    Write-Host "$env:NTK_KEY_ROUTE $Key queued down/up"
 }
 
 function Test-Cidr {
     Add-Type -Path (Join-Path $PSScriptRoot 'KeyboardProbe.cs')
     $handle = $app.MainWindowHandle
     Write-Host "Keyboard session=$($app.SessionId) interactive=$([Environment]::UserInteractive)"
+    Write-Host "$([KeyboardProbe]::Desktops()) route=$env:NTK_KEY_ROUTE"
+    if ($env:NTK_KEY_ROUTE -notin 'SendInput','Window') { throw 'No verified keyboard route from native control' }
     Write-FocusEvidence 'Initial'
     try {
         if ([KeyboardProbe]::GetForegroundWindow() -ne $handle) {

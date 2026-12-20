@@ -33,5 +33,13 @@ foreach ($scenario in 'none','keyboard','upgrade,keyboard,reinstall') {
 }
 if ($IsWindows) {
     Add-Type -Path (Join-Path $PSScriptRoot 'KeyboardProbe.cs')
+    foreach ($route in 'SendInput','Window') {
+        try {
+            [KeyboardProbe]::Press([IntPtr]::Zero, 'Tab', $route)
+            throw "Null window accepted for $route"
+        } catch [System.Management.Automation.MethodInvocationException] {
+            if ($_.Exception.InnerException -isnot [InvalidOperationException]) { throw }
+        }
+    }
     if ([KeyboardProbe]::OwnsFocus([IntPtr]::Zero)) { throw 'Invalid focus guard' }
 }

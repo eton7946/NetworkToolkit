@@ -1,7 +1,8 @@
 using System;
+using System.Text;
 using System.Runtime.InteropServices;
 
-// Loaded only by the installed-app keyboard test on a disposable Windows runner.
+// Native keys are sent only by the hosted Windows control and installed-app tests.
 public static class KeyboardProbe {
     [StructLayout(LayoutKind.Sequential)]
     struct GuiThreadInfo {
@@ -40,6 +41,44 @@ public static class KeyboardProbe {
     [DllImport("user32.dll", SetLastError=true)]
     static extern uint SendInput(uint count, Input[] inputs, int size);
 
+    [DllImport("user32.dll", SetLastError=true)]
+    static extern bool PostMessage(IntPtr window, uint message, IntPtr key, IntPtr data);
+    [DllImport("user32.dll", SetLastError=true)]
+    static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
+    [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint thread);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern bool GetUserObjectInformation(IntPtr desktop, int index, StringBuilder value, int size, out int needed);
+
+    [DllImport("wtsapi32.dll", SetLastError=true)]
+    static extern bool WTSQuerySessionInformationW(IntPtr server, int session, int kind, out IntPtr value, out int size);
+    [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr value);
+
+    static string SessionState() {
+        // WTS_CURRENT_SESSION, WTSConnectState. Query no user or client data.
+        if (!WTSQuerySessionInformationW(IntPtr.Zero, -1, 8, out var value, out int size))
+            return "unavailable:" + Marshal.GetLastWin32Error();
+        try {
+            int state = size >= 4 ? Marshal.ReadInt32(value) : -1;
+            return state == 0 ? "Active" : state == 4 ? "Disconnected" : state.ToString();
+        } finally { WTSFreeMemory(value); }
+    }
+
+    static string DesktopName(IntPtr desktop) {
+        var value = new StringBuilder(256);
+        return desktop != IntPtr.Zero && GetUserObjectInformation(desktop, 2, value, value.Capacity * 2, out _)
+            ? value.ToString() : "unavailable:" + Marshal.GetLastWin32Error();
+    }
+
+    public static string Desktops() {
+        string session = SessionState();
+        string current = DesktopName(GetThreadDesktop(GetCurrentThreadId()));
+        var input = OpenInputDesktop(0, false, 1); // DESKTOP_READOBJECTS only
+        try { return $"sessionState={session} threadDesktop={current} inputDesktop={DesktopName(input)}"; }
+        finally { if (input != IntPtr.Zero) CloseDesktop(input); }
+    }
+
     public static IntPtr FocusWindow() {
         var info = new GuiThreadInfo { size = Marshal.SizeOf<GuiThreadInfo>() };
         return GetGUIThreadInfo(0, ref info) ? info.focus : IntPtr.Zero;
@@ -52,9 +91,22 @@ public static class KeyboardProbe {
             focus != IntPtr.Zero && GetAncestor(focus, 2) == window;
     }
 
-    public static void Press(IntPtr window, string name) {
+    public static void Press(IntPtr window, string name, string route) {
         ushort vk = name == "Tab" ? (ushort)0x09 :
                       name == "Enter" ? (ushort)0x0d : throw new ArgumentException(nameof(name));
+        if (route == "Window") {
+            // Route native WM_KEYDOWN/UP to the current focus HWND only. The app
+            // still has to perform tab traversal, activation and result focus.
+            var target = FocusWindow();
+            if (window == IntPtr.Zero || target == IntPtr.Zero || GetAncestor(target, 2) != window || GetForegroundWindow() != window)
+                throw new InvalidOperationException("Lost focused child");
+            int data = 1 | ((vk == 9 ? 0x0f : 0x1c) << 16);
+            if (!PostMessage(target, 0x100, (IntPtr)vk, (IntPtr)data) ||
+                !PostMessage(target, 0x101, (IntPtr)vk, (IntPtr)(data | unchecked((int)0xc0000000))))
+                throw new InvalidOperationException($"PostMessage {name}: Win32 error {Marshal.GetLastWin32Error()}");
+            return;
+        }
+        if (route != "SendInput") throw new ArgumentException(nameof(route));
         var pair = new Input[2];
         for (int i = 0; i < pair.Length; ++i) {
             pair[i].type = 1; // INPUT_KEYBOARD
