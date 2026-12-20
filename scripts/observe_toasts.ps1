@@ -1,7 +1,7 @@
 # UI Automation observations are not screenshots or proof of Narrator speech.
 $ErrorActionPreference = 'Stop'
 if ($env:NTK_RUNNER -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true') { throw 'Hosted CI only' }
-Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes,UIAutomationClient,WindowsBase
 $ui = [System.Windows.Automation.AutomationElement]
 $scope = [System.Windows.Automation.TreeScope]
 $root = $ui::RootElement

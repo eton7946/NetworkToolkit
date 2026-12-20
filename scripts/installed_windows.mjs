@@ -45,12 +45,33 @@ async function until(description, predicate, timeout = 15000) {
 // Use the same profile and normal SQLite directory through the upgrade.
 const profile = join(base, "io.github.eton7946.networktoolkit");
 const previous = await readEndpoint(profile);
+const env = {
+  ...process.env,
+  WEBVIEW2_USER_DATA_FOLDER: profile,
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
+};
+// Check the actual Windows child environment (including case-insensitive keys)
+// independently of whether WebView2 honors the environment overrides.
+const check = spawnSync(
+  process.execPath,
+  [
+    "-e",
+    `
+  const expected = require("node:path").join(process.env.LOCALAPPDATA, "io.github.eton7946.networktoolkit");
+  if (process.env.WEBVIEW2_USER_DATA_FOLDER !== expected ||
+      process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS !== "--remote-debugging-port=0") process.exit(1);
+`,
+  ],
+  { env, windowsHide: true },
+);
+assert.equal(
+  check.status,
+  0,
+  "WebView2 launch environment did not survive spawn",
+);
+console.log(stage, "child environment verified");
 const app = spawn(join(base, "Network Toolkit", "ntk-desktop.exe"), [], {
-  env: {
-    ...process.env,
-    WEBVIEW2_USER_DATA_FOLDER: profile,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
-  },
+  env,
 });
 const closed = once(app, "exit");
 app.stderr.resume();
@@ -168,22 +189,18 @@ async function monitor() {
   if ((await observed)[0] !== 0)
     console.warn("Shell toast observation unavailable");
 }
-try {
-  let lastStatus;
-  const address = await until(
-    "installed WebView",
-    async () => {
-      assert.equal(app.exitCode, null, "Installed app exited early");
-      assert.equal(app.signalCode, null, "Installed app terminated");
-      const result = await probe(profile, previous);
-      if (lastStatus !== result.status) {
-        lastStatus = result.status;
-        console.log(stage, lastStatus);
-      }
-      return result.socket;
-    },
-    30000,
+async function nativeUI() {
+  const driver = spawn(
+    "pwsh",
+    ["-NoProfile", "-File", "scripts/installed_ui.ps1", String(app.pid), stage],
+    { stdio: "inherit", windowsHide: true },
   );
+  const [code] = await once(driver, "exit");
+  assert.equal(code, 0, stage + " native Windows UI Automation failed");
+  if (stage === "upgrade") assert.deepEqual(requests, ["HEAD", "HEAD", "HEAD"]);
+}
+
+async function webUI(address) {
   socket = new WebSocket(address);
   await once(socket, "open", { signal: AbortSignal.timeout(5000) });
   console.log(stage, "debugger attached");
@@ -213,25 +230,75 @@ try {
         4,
       );
   }
-} catch (error) {
-  console.error(stage, "exit code", app.exitCode, "signal", app.signalCode);
-  if (app.pid && app.exitCode === null) {
-    // Do not log command lines, WebView URLs, profile contents or the environment.
-    spawnSync(
-      "pwsh",
-      [
-        "-NoProfile",
-        "-Command",
-        `
-      $app = Get-Process -Id ${app.pid} -ErrorAction Stop
-      $web = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=${app.pid} AND Name='msedgewebview2.exe'")
-      Write-Output "Window=$($app.MainWindowHandle -ne 0) responding=$($app.Responding) WebView2 children=$($web.Count) debugSwitch=$([bool]($web.CommandLine -match '--remote-debugging-port='))"
-    `,
-      ],
-      { stdio: "inherit", timeout: 8000, windowsHide: true },
+}
+
+// Require a fresh browser owned by the exact installed process. A reused
+// browser would keep its previous launch switches and invalidate this check.
+function inspectBrowser() {
+  const snapshot = spawnSync(
+    "pwsh",
+    [
+      "-NoProfile",
+      "-Command",
+      `
+   $ErrorActionPreference = "Stop"
+   $app = Get-Process -Id ${app.pid}
+   $web = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=${app.pid} AND Name='msedgewebview2.exe'")
+   $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+   [pscustomobject]@{
+     window = $app.MainWindowHandle -ne 0
+     responding = $app.Responding
+     elevated = $admin
+     children = $web.Count
+     browserPid = $web.ProcessId
+     fresh = $web.Count -eq 1 -and $web[0].CreationDate -ge $app.StartTime
+     debugSwitch = [bool]($web.CommandLine -match '--remote-debugging-port=')
+     commandReadable = [bool]$web.CommandLine
+   } | ConvertTo-Json -Compress
+ `,
+    ],
+    { encoding: "utf8", windowsHide: true, timeout: 8000 },
+  );
+  assert.equal(snapshot.status, 0, "Cannot inspect installed WebView2 process");
+  return JSON.parse(snapshot.stdout);
+}
+try {
+  const deadline = Date.now() + 30000;
+  const browser = await until(
+    "fresh installed WebView2 process",
+    async () => {
+      assert.equal(app.exitCode, null, "Installed app exited early");
+      const state = inspectBrowser();
+      console.log(stage, state);
+      return state.window && state.fresh && state;
+    },
+    30000,
+  );
+  assert(browser.commandReadable, "WebView2 command line unavailable");
+  if (!browser.debugSwitch) {
+    console.log(
+      stage,
+      "WebView2 started without the requested debug switch; exercising the installed window via UI Automation",
     );
+    await nativeUI();
+  } else {
+    let lastStatus;
+    const address = await until(
+      "installed WebView",
+      async () => {
+        assert.equal(app.exitCode, null, "Installed app exited early");
+        const result = await probe(profile, previous);
+        if (lastStatus !== result.status) {
+          lastStatus = result.status;
+          console.log(stage, lastStatus);
+        }
+        return result.socket;
+      },
+      Math.max(0, deadline - Date.now()),
+    );
+    await webUI(address);
   }
-  throw error;
+  assert.equal(app.exitCode, null, "Installed app exited before completion");
 } finally {
   socket?.close();
   server.close();
