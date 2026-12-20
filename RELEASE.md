@@ -38,7 +38,13 @@ cargo build -p ntk --release --locked
 
 The script checks CLI version and offline IPv4/IPv6 results. It launches the desktop executable twice from the extracted NSIS or Debian payload or the macOS bundle. The WebView switches both languages, verifies navigation and calls Rust over IPC. On the first launch, a temporary HTTP server on 127.0.0.1 checks five HEAD requests. The WebView requires a missing-field diagnosis error within three seconds, a valid 204 diagnosis, then 204 → 503 → 204 with matching monitor transitions. It cancels, starts again, checks one more 204, cancels and checks stored history and CIDR. The smoke process uses an in-memory SQLite database and disables notifications for these checks. A second launch checks offline startup. Each launch has a 60-second process timeout. Windows CI also runs the same checks on the standalone release executable.
 
-The script copies candidate files and SHA256SUMS to `target/release/candidate`. CI retains the candidate archive for seven days. Use a fresh output directory for each build. Preserve executable permissions when distributing Unix tools.
+The script copies candidate files and SHA256SUMS to `target/release/candidate`. CI verifies the files on disposable runners and does not upload unsigned candidates. Use a fresh output directory for each build. Preserve executable permissions when distributing Unix tools.
+
+### Windows installation acceptance
+
+Only the GitHub-hosted Windows job runs `scripts/windows_lifecycle.ps1`. Never run the install or purge steps on a workstation. The job refuses existing application data and rebuilds commit `3f9d1769e9cdb71fd87df62027dd34a9578ebca7` with NSIS enabled for testing. There was no published 0.6.0 installer. The installed 0.6.0 UI saves a loopback favorite. The test inserts one synthetic HTTP 201 row into that database. It checks the SQLite digest across the silent upgrade, reads both records in the new UI and runs a 204 → 503 → 204 monitor with alerts enabled. It checks the uninstall registration, application files, shortcuts, app identity and data paths after default removal, then reinstalls and checks the records again before testing explicit data removal.
+
+Read the Windows lifecycle step log for each result. WebView keyboard events, the accessibility tree and DOM focus cover CIDR correction and successful calculation. In-app alerts, Windows submission results, toast history and on-screen Shell UI Automation elements are separate observations. None proves a person saw a banner or heard Narrator. A hosted session may lack an interactive shell. Record missing observations as unverified.
 
 Before release, test installation, upgrade, removal, tray controls, notifications, high zoom and keyboard-only operation on clean machines. Check with Narrator, VoiceOver and Orca. Confirm that saved data is retained during upgrade and that no personal data appears in files for distribution.
 

@@ -33,6 +33,30 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # Keep unsigned packages on ephemeral runners only.
+      - name: Check out the last pre-1.0 source for the upgrade fixture
+        if: runner.os == 'Windows'
+        uses: actions/checkout@v4
+        with:
+          ref: 3f9d1769e9cdb71fd87df62027dd34a9578ebca7
+          path: previous
+          persist-credentials: false
+      - name: Package 0.6.0 as an NSIS upgrade fixture
+        if: runner.os == 'Windows'
+        working-directory: previous
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          '{"bundle":{"active":true,"icon":["icons/icon.ico"],"targets":["nsis"]}}' | Set-Content fixture.json
+          npm run tauri -- build --bundles nsis --config fixture.json
+      - name: Exercise installed Windows app, upgrade, alerts and removal
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted' && github.repository == 'eton7946/NetworkToolkit'
+        timeout-minutes: 6
+        shell: pwsh
+        env:
+          NTK_RUNNER: ${{ runner.environment }}
+        run: ./scripts/windows_lifecycle.ps1
       - name: Verify standalone Windows release IPC over loopback
         if: runner.os == 'Windows'
         timeout-minutes: 3
@@ -45,9 +69,3 @@ jobs:
         timeout-minutes: 4
         if: runner.os != 'Linux'
         run: python scripts/verify_candidate.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: candidate-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
-          path: target/release/candidate/
-          if-no-files-found: error
-          retention-days: 7

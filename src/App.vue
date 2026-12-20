@@ -131,6 +131,7 @@ const stages = computed(() => {
   ];
 });
 const resultPanel = ref<HTMLElement>();
+const cidrInput = ref<HTMLInputElement>();
 let stopped = false;
 let generation = 0;
 let cancellation: Promise<void> | undefined;
@@ -205,6 +206,10 @@ async function run() {
       await cancellation;
     }
     busy.value = false;
+    if (tab.value === 4 && message.value) {
+      await nextTick();
+      cidrInput.value?.focus();
+    }
   }
 }
 async function copy() {
@@ -323,7 +328,10 @@ async function copy() {
         <label
           >{{ t("位址與前綴", "Address and prefix")
           }}<input
+            ref="cidrInput"
             v-model="input"
+            :aria-invalid="message ? 'true' : undefined"
+            :aria-describedby="message ? 'task-message' : undefined"
             required
             :placeholder="
               t(
@@ -455,7 +463,9 @@ async function copy() {
           {{ t("停止", "Stop") }}
         </button>
       </form>
-      <p role="status" v-if="message">{{ diagnosticText(message) }}</p>
+      <p id="task-message" role="status" v-if="message">
+        {{ diagnosticText(message) }}
+      </p>
       <section v-if="diagnostic">
         <div class="top">
           <b>{{ t("診斷結果", "Results") }}</b><small role="status">{{

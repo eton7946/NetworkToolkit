@@ -4,7 +4,7 @@
 
 A Tokio diagnostic core shared by the ntk CLI and a bilingual Tauri 2 / Vue 3 desktop app. Test one authorized host at a time.
 
-**Release candidate only.** See [release notes and verification](RELEASE.md) before using the native packages. CI candidate artifacts are for testing.
+**Release candidate only.** See [release notes and verification](RELEASE.md) before using the native packages. CI tests unsigned candidates on disposable runners without uploading them.
 
 Switch between Traditional Chinese and English in the top right corner. This preference stays on the device. Press Tab then Enter on Skip to content to bypass navigation. The Ping page includes a text list of samples alongside the chart. CLI and some low-level messages remain in Traditional Chinese. System output, DNS data and server bodies stay in their original language.
 
