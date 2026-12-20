@@ -5,7 +5,7 @@ import "./style.css";
 import { isTauri, invoke } from "@tauri-apps/api/core";
 import { english } from "./i18n";
 
-import { checkService } from "./smoke";
+import { checkService, observeCidrKeyboard } from "./smoke";
 
 createApp(App).mount("#app");
 
@@ -34,6 +34,7 @@ async function smoke(port: number) {
   }
 }
 if (isTauri())
-  invoke<number | null>("smoke_port").then((port) => {
-    if (port !== null) void smoke(port);
+  invoke<number | "keyboard" | null>("smoke_request").then((request) => {
+    if (request === "keyboard") observeCidrKeyboard();
+    else if (request !== null) void smoke(request);
   });

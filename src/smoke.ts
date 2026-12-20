@@ -26,7 +26,12 @@ async function monitor(service: number, expected: boolean[]) {
     };
   });
   const id = await bounded(invoke<number>("begin"));
-  const stopped = invoke("follow", { id, service, notify: false, updates }).then(
+  const stopped = invoke("follow", {
+    id,
+    service,
+    notify: false,
+    updates,
+  }).then(
     () => false,
     (error) => String(error).includes("[Cancelled]"),
   );
@@ -38,7 +43,7 @@ async function monitor(service: number, expected: boolean[]) {
   if (
     !(await bounded(stopped)) ||
     samples.length !== expected.length ||
-    samples.some((s, i) => s.ok !== expected[i] || s.changed !== (i > 0))
+    samples.some((s, i) => s.ok !== expected[i] || s.changed !== i > 0)
   )
     throw Error("monitor transitions or cancellation");
 }
@@ -70,6 +75,73 @@ export async function checkService(port: number) {
   const rows = await bounded(
     invoke<{ status: number }[]>("service_history", { service }),
   );
-  if (rows.reverse().map((r) => r.status).join() !== "204,503,204,204")
+  if (
+    rows
+      .reverse()
+      .map((r) => r.status)
+      .join() !== "204,503,204,204"
+  )
     throw Error("monitor history");
+}
+
+// Passive test-only evidence for WebView2 hosts without a debugger. Never
+// synthesize events, move focus or expose field contents to the test driver.
+export function observeCidrKeyboard() {
+  const marker = document.createElement("span");
+  marker.id = "cidr-keyboard-trace";
+  marker.style.cssText = "position:fixed;bottom:0;left:0;pointer-events:none";
+  document.body.append(marker);
+  let round = 0;
+  let phase = "ready";
+  function record(next: string) {
+    phase = next;
+    marker.textContent = "CIDR:" + round + ":" + phase;
+  }
+  record("ready");
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      const active = document.activeElement;
+      if (
+        !event.isTrusted ||
+        event.repeat ||
+        event.target !== active ||
+        !document
+          .querySelector("nav button[aria-current=page]")
+          ?.textContent?.trim()
+          .endsWith("CIDR")
+      )
+        return;
+      if (
+        event.key === "Tab" &&
+        !event.shiftKey &&
+        active?.matches("form input")
+      ) {
+        round++;
+        record("tab");
+      } else if (
+        event.key === "Enter" &&
+        phase === "button" &&
+        active?.matches("form button.go")
+      ) {
+        record("enter");
+      }
+    },
+    true,
+  );
+  document.addEventListener(
+    "focusin",
+    (event) => {
+      const active = document.activeElement;
+      if (!event.isTrusted || event.target !== active) return;
+      if (phase === "tab")
+        record(active?.matches("form button.go") ? "button" : "unexpected");
+      else if (phase === "enter") {
+        if (active?.matches("form input[aria-invalid=true]")) record("error");
+        else if (active?.matches("pre[role=status]")) record("result");
+        else record("unexpected");
+      } else if (phase === "button") record("unexpected");
+    },
+    true,
+  );
 }

@@ -147,14 +147,18 @@ fn tray_language(app: tauri::AppHandle, english: bool) -> Result<(), String> {
 fn smoke_mode() -> bool {
     std::env::args_os().any(|a| a == "--smoke-test")
 }
-// None is a normal launch. Zero keeps the original offline smoke check.
+// The installed keyboard check needs the normal UI with an in-memory database.
 #[tauri::command]
-fn smoke_port() -> Option<u16> {
+fn smoke_request() -> Option<serde_json::Value> {
     smoke_mode().then(|| {
-        std::env::var("NTK_SMOKE_PORT")
+        if std::env::args_os().any(|a| a == "--keyboard-test") {
+            return serde_json::json!("keyboard");
+        }
+        let port = std::env::var("NTK_SMOKE_PORT")
             .ok()
-            .and_then(|port| port.parse().ok())
-            .unwrap_or_default()
+            .and_then(|port| port.parse::<u16>().ok())
+            .unwrap_or_default();
+        serde_json::json!(port)
     })
 }
 #[tauri::command]
@@ -212,7 +216,7 @@ fn main() {
             generation: watch::channel(0).0,
         })
         .invoke_handler(tauri::generate_handler![
-            smoke_port,
+            smoke_request,
             smoke_complete,
             tray_language,
             begin,

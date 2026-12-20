@@ -53,13 +53,13 @@ public static class KeyboardProbe {
     }
 
     public static void Press(IntPtr window, string name) {
-        ushort scan = name == "Tab" ? (ushort)0x0f :
-                      name == "Enter" ? (ushort)0x1c : throw new ArgumentException(nameof(name));
+        ushort vk = name == "Tab" ? (ushort)0x09 :
+                      name == "Enter" ? (ushort)0x0d : throw new ArgumentException(nameof(name));
         var pair = new Input[2];
         for (int i = 0; i < pair.Length; ++i) {
             pair[i].type = 1; // INPUT_KEYBOARD
-            pair[i].data.key.scan = scan;
-            pair[i].data.key.flags = i == 0 ? 8u : 10u; // SCANCODE, then SCANCODE | KEYUP
+            pair[i].data.key.vk = vk;
+            pair[i].data.key.flags = i == 0 ? 0u : 2u; // virtual-key down, then KEYUP
         }
         if (!OwnsFocus(window)) throw new InvalidOperationException("Foreground keyboard target changed");
         uint sent = SendInput(2, pair, Marshal.SizeOf<Input>());

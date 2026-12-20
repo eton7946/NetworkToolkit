@@ -48,19 +48,31 @@ function Set-Field([string]$Name, [string]$Kind, [string]$Value) {
     $element.GetCurrentPattern($valuePattern).SetValue($Value)
 }
 function Write-FocusEvidence([string]$Phase) {
-    # Only inspect controls inside this app. Do not print text from other windows.
-    $focused = $window.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new($ui::HasKeyboardFocusProperty, $true))
-    $kind = if ($focused) { $focused.Current.ControlType.ProgrammaticName } else { 'none' }
-    $label = if ($focused -and $focused.Current.Name -in 'Address and prefix','Calculate','CIDR') { $focused.Current.Name } else { '-' }
+    # The WebView host Pane and a nested HTML control can both report focus.
+    # Only emit known labels from this window, never user-entered text.
     $globalFocus = $ui::FocusedElement
-    $same = $focused -and $globalFocus -and [System.Windows.Automation.Automation]::Compare($focused, $globalFocus)
-    Write-Host "$Phase app=$handle foreground=$([KeyboardProbe]::GetForegroundWindow()) nativeFocus=$([KeyboardProbe]::FocusWindow()) ownsFocus=$([KeyboardProbe]::OwnsFocus($handle)) UIA=$kind label=$label globalMatches=$same"
+    $condition = [System.Windows.Automation.PropertyCondition]::new($ui::HasKeyboardFocusProperty, $true)
+    $focused = foreach ($element in $window.FindAll($descendants, $condition)) {
+        $kind = $element.Current.ControlType.ProgrammaticName
+        $same = $globalFocus -and [System.Windows.Automation.Automation]::Compare($element, $globalFocus)
+        "$kind(global=$same)"
+    }
+    $field = Find-Control 'Address and prefix' Edit
+    $calculate = Find-Control 'Calculate' Button
+    $textType = [System.Windows.Automation.PropertyCondition]::new($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+    $event = $window.FindAll($descendants, $textType) |
+        ForEach-Object { $_.Current.Name } |
+        Where-Object { $_ -match '^CIDR:[0-9]+:[a-z]+$' } |
+        Select-Object -First 1
+    Write-Host "$Phase app=$handle foreground=$([KeyboardProbe]::GetForegroundWindow()) nativeFocus=$([KeyboardProbe]::FocusWindow()) ownsFocus=$([KeyboardProbe]::OwnsFocus($handle)) UIA=$($focused -join ',') input=$($field.Current.HasKeyboardFocus) calculate=$($calculate.Current.HasKeyboardFocus) trace=$event"
 }
 
-function Send-TestKey([string]$Key, [string]$Label, [string]$Kind) {
-    Write-FocusEvidence "Before $Key"
-    $source = Find-Control $Label $Kind
-    if (!$source -or !$source.Current.HasKeyboardFocus) { throw "Unexpected UIA source before $Key" }
+function Wait-KeyboardTrace([string]$Expected) {
+    Wait-Check "WebView focus events $Expected" { Find-Control $Expected Text } | Out-Null
+    Write-Host "WebView event sequence verified $Expected"
+}
+
+function Send-TestKey([string]$Key) {
     [KeyboardProbe]::Press($handle, $Key)
     Write-Host "SendInput $Key accepted 2/2 events"
 }
@@ -74,7 +86,9 @@ function Test-Cidr {
         if ([KeyboardProbe]::GetForegroundWindow() -ne $handle) {
             Write-Host "Requested foreground=$([KeyboardProbe]::SetForegroundWindow($handle))"
         }
+        Wait-KeyboardTrace 'CIDR:0:ready'
         Invoke-Button 'CIDR'
+        $round = 0
         foreach ($value in 'bad','192.0.2.1/31') {
             $field = Get-Control 'Address and prefix' Edit
             $field.GetCurrentPattern($valuePattern).SetValue($value)
@@ -82,16 +96,26 @@ function Test-Cidr {
             Wait-Check 'foreground app and focused address input' {
                 [KeyboardProbe]::OwnsFocus($handle) -and (Find-Control 'Address and prefix' Edit).Current.HasKeyboardFocus
             } | Out-Null
-            Send-TestKey 'Tab' 'Address and prefix' Edit
-            Wait-Check 'Tab to Calculate' {
-                (Find-Control 'Calculate' Button).Current.HasKeyboardFocus
+            $round++
+            Write-FocusEvidence 'Before Tab'
+            Send-TestKey 'Tab'
+            # This marker requires trusted Tab on the focused input followed by
+            # focusin on the active Calculate button. Enter on the field cannot pass.
+            Wait-KeyboardTrace "CIDR:${round}:button"
+            Wait-Check 'address input lost focus after Tab' {
+                $inputField = Find-Control 'Address and prefix' Edit
+                $inputField -and !$inputField.Current.HasKeyboardFocus
             } | Out-Null
             Write-FocusEvidence 'After Tab'
-            Send-TestKey 'Enter' 'Calculate' Button
+            $button = Get-Control 'Calculate' Button
+            if (!$button.Current.IsKeyboardFocusable) { throw 'Calculate is not keyboard focusable' }
+            Send-TestKey 'Enter'
             if ($value -eq 'bad') {
+                Wait-KeyboardTrace "CIDR:${round}:error"
                 Get-Control 'Enter a valid IPv4 or IPv6 prefix, e.g. 192.0.2.1/24' Text | Out-Null
                 Wait-Check 'invalid input focus' { (Find-Control 'Address and prefix' Edit).Current.HasKeyboardFocus } | Out-Null
             } else {
+                Wait-KeyboardTrace "CIDR:${round}:result"
                 Wait-Check 'focused CIDR result' {
                     $status = $window.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::StatusBar))
                     if ($status -and $status.Current.HasKeyboardFocus) {

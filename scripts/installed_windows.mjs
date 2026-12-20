@@ -62,7 +62,8 @@ assert.equal(
   "WebView2 launch environment did not survive spawn",
 );
 console.log(stage, "child environment verified");
-const app = spawn(join(base, "Network Toolkit", "ntk-desktop.exe"), [], {
+const args = stage === "keyboard" ? ["--smoke-test", "--keyboard-test"] : [];
+const app = spawn(join(base, "Network Toolkit", "ntk-desktop.exe"), args, {
   env,
 });
 const closed = once(app, "exit");
@@ -117,6 +118,9 @@ async function logFocus(phase) {
 }
 async function keyboard() {
   await command("Page.bringToFront");
+  await expect(
+    "document.getElementById('cidr-keyboard-trace')?.textContent === 'CIDR:0:ready'",
+  );
   if (!(await evaluate("document.documentElement.lang === 'en'")))
     await evaluate("document.querySelector('.locale').click()");
   await expect("document.documentElement.lang === 'en'");
@@ -134,7 +138,13 @@ async function keyboard() {
   await key("Tab", 9);
   await expect("document.activeElement.matches('form button')");
   await logFocus("After Tab, before Enter");
+  await expect(
+    "document.getElementById('cidr-keyboard-trace').textContent === 'CIDR:1:button'",
+  );
   await key("Enter", 13);
+  await expect(
+    "document.getElementById('cidr-keyboard-trace').textContent === 'CIDR:1:error'",
+  );
   await expect(
     "document.activeElement.matches('input[aria-invalid=true]') && document.getElementById(document.activeElement.getAttribute('aria-describedby'))?.textContent.length",
   );
@@ -156,7 +166,13 @@ async function keyboard() {
   await key("Tab", 9);
   await expect("document.activeElement.matches('form button')");
   await logFocus("After Tab, before Enter");
+  await expect(
+    "document.getElementById('cidr-keyboard-trace').textContent === 'CIDR:2:button'",
+  );
   await key("Enter", 13);
+  await expect(
+    "document.getElementById('cidr-keyboard-trace').textContent === 'CIDR:2:result'",
+  );
   await expect(
     "document.activeElement.matches('pre[role=status]') && document.activeElement.innerText.includes('192.0.2.0')",
   );
