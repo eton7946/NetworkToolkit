@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { probe, readEndpoint } from "./webview_probe.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -41,15 +42,20 @@ async function until(description, predicate, timeout = 15000) {
 }
 
 // Only the installed app on this disposable desktop gets a debugging port.
-const port = 19120 + ["previous", "upgrade", "reinstall"].indexOf(stage);
+// Use the same profile and normal SQLite directory through the upgrade.
+const profile = join(base, "io.github.eton7946.networktoolkit");
+const previous = await readEndpoint(profile);
 const app = spawn(join(base, "Network Toolkit", "ntk-desktop.exe"), [], {
   env: {
     ...process.env,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-      "--force-renderer-accessibility --remote-debugging-port=" + port,
+    WEBVIEW2_USER_DATA_FOLDER: profile,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
   },
 });
 const closed = once(app, "exit");
+app.stderr.resume();
+app.stdout.resume();
+app.on("spawn", () => console.log(stage, "started process", app.pid));
 let socket;
 let serial = 0;
 async function command(method, params = {}) {
@@ -163,19 +169,25 @@ async function monitor() {
     console.warn("Shell toast observation unavailable");
 }
 try {
-  const page = await until(
+  let lastStatus;
+  const address = await until(
     "installed WebView",
     async () => {
       assert.equal(app.exitCode, null, "Installed app exited early");
-      const pages = await fetch("http://127.0.0.1:" + port + "/json/list")
-        .then((r) => r.json())
-        .catch(() => []);
-      return pages.find((p) => p.url.includes("tauri.localhost"));
+      assert.equal(app.signalCode, null, "Installed app terminated");
+      const result = await probe(profile, previous);
+      if (lastStatus !== result.status) {
+        lastStatus = result.status;
+        console.log(stage, lastStatus);
+      }
+      return result.socket;
     },
     30000,
   );
-  socket = new WebSocket(page.webSocketDebuggerUrl);
-  await once(socket, "open");
+  socket = new WebSocket(address);
+  await once(socket, "open", { signal: AbortSignal.timeout(5000) });
+  console.log(stage, "debugger attached");
+  await command("Accessibility.enable");
   await expect("document.querySelectorAll('nav button').length===8");
   console.log(stage, "installed WebView started");
   if (stage === "upgrade") await keyboard();
@@ -201,6 +213,25 @@ try {
         4,
       );
   }
+} catch (error) {
+  console.error(stage, "exit code", app.exitCode, "signal", app.signalCode);
+  if (app.pid && app.exitCode === null) {
+    // Do not log command lines, WebView URLs, profile contents or the environment.
+    spawnSync(
+      "pwsh",
+      [
+        "-NoProfile",
+        "-Command",
+        `
+      $app = Get-Process -Id ${app.pid} -ErrorAction Stop
+      $web = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=${app.pid} AND Name='msedgewebview2.exe'")
+      Write-Output "Window=$($app.MainWindowHandle -ne 0) responding=$($app.Responding) WebView2 children=$($web.Count) debugSwitch=$([bool]($web.CommandLine -match '--remote-debugging-port='))"
+    `,
+      ],
+      { stdio: "inherit", timeout: 8000, windowsHide: true },
+    );
+  }
+  throw error;
 } finally {
   socket?.close();
   server.close();
