@@ -161,6 +161,8 @@ pub(super) async fn handshake(
     Ok((tls, expiry))
 }
 
+pub(super) const USER_AGENT: &str = concat!("NetworkToolkit/", env!("CARGO_PKG_VERSION"));
+
 async fn head(
     io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
     url: &Url,
@@ -169,6 +171,8 @@ async fn head(
     let request = Request::head(&url[BeforePath..AfterQuery])
         .header("host", &url[BeforeHost..AfterPort])
         .header("connection", "close")
+        // Some CDNs and APIs reject requests without a client identifier.
+        .header("user-agent", USER_AGENT)
         .body(Empty::<Bytes>::new())
         .map_err(|_| Code::RequestFailed)?;
     let (mut tx, conn) = http1::handshake(TokioIo::new(io))
@@ -397,6 +401,7 @@ mod tests {
                     let request = String::from_utf8_lossy(&buf[..n]).to_lowercase();
                     assert!(request.starts_with("head /secret?q=value http/1.1"));
                     assert!(request.contains(&format!("host: localhost:{port}\r\n")));
+                    assert!(request.contains("user-agent: networktoolkit/"));
                     stream
                         .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
                         .await

@@ -22,12 +22,12 @@ async function monitor(service: number, expected: boolean[]) {
   const received = new Promise<void>((resolve) => {
     updates.onmessage = (sample) => {
       samples.push(sample);
+      // Foreground cancellation (Stop on other tabs) must not end monitoring.
+      if (samples.length === 1) void invoke("cancel");
       if (samples.length === expected.length) resolve();
     };
   });
-  const id = await bounded(invoke<number>("begin"));
   const stopped = invoke("follow", {
-    id,
     service,
     notify: false,
     updates,
@@ -38,7 +38,7 @@ async function monitor(service: number, expected: boolean[]) {
   try {
     await bounded(received, 15000);
   } finally {
-    await bounded(invoke("cancel"));
+    await bounded(invoke("unfollow", { service }));
   }
   if (
     !(await bounded(stopped)) ||

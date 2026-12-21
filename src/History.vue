@@ -12,7 +12,8 @@ type Favorite = {
 };
 type Entry = { time: number; ok: boolean; ms: number; status: number | null };
 type Traffic = { name: string; rx: string; tx: string };
-const emit = defineEmits<{ busy: [value: boolean] }>();
+// The panel stays mounted while hidden so monitoring survives tab switches.
+const props = defineProps<{ visible: boolean }>();
 const items = ref<Favorite[]>([]),
   entries = ref<Entry[]>([]),
   selected = ref(0),
@@ -33,6 +34,10 @@ const counters = ref<Traffic[]>([]),
 let disposed = false,
   timer: number | undefined;
 async function refreshTraffic() {
+  if (!props.visible) {
+    if (!disposed) timer = window.setTimeout(refreshTraffic, 3000);
+    return;
+  }
   try {
     counters.value = await invoke<Traffic[]>("traffic");
     unavailable.value = !counters.value.length;
@@ -107,16 +112,15 @@ function download(format: string) {
   });
 }
 let stopping = false;
+let monitored = 0;
 async function start() {
   if (!current.value || running.value) return;
   running.value = true;
   stopping = false;
-  emit("busy", true);
+  monitored = current.value.id;
   message.value = "";
   confirmDelete.value = false;
   try {
-    const id = await invoke<number>("begin");
-    if (stopping) return;
     const updates = new Channel<{
       delivered: boolean;
       changed: boolean;
@@ -135,8 +139,7 @@ async function start() {
         );
     };
     await invoke("follow", {
-      id,
-      service: selected.value,
+      service: monitored,
       notify: notify.value,
       english: english.value,
       updates,
@@ -147,13 +150,12 @@ async function start() {
       : String(e);
   } finally {
     running.value = false;
-    emit("busy", false);
   }
 }
 async function stop() {
   stopping = true;
   try {
-    await invoke("cancel");
+    await invoke("unfollow", { service: monitored });
   } catch (e) {
     message.value = diagnosticText(String(e));
     stopping = false;

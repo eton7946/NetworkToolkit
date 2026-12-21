@@ -2,13 +2,16 @@ use ntk_core::{Family, Mode, Plan, Report, Status};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use std::{
+    collections::HashMap,
     io::Write,
     path::PathBuf,
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager};
 #[cfg(not(windows))]
 use tauri_plugin_notification::NotificationExt;
+use tokio::sync::Notify;
 
 #[derive(Serialize)]
 pub struct Favorite {
@@ -137,7 +140,12 @@ pub async fn save_service(
     save(&open(&app)?, &target, port, &mode, interval)
 }
 #[tauri::command]
-pub async fn remove_service(app: AppHandle, service: i64) -> Result<(), String> {
+pub async fn remove_service(
+    app: AppHandle,
+    monitors: tauri::State<'_, Monitors>,
+    service: i64,
+) -> Result<(), String> {
+    monitors.stop(service);
     open(&app)?
         .execute("DELETE FROM favorites WHERE id=?", [service])
         .map_err(db_error)?;
@@ -155,7 +163,7 @@ pub async fn traffic() -> Result<Vec<ntk_core::Traffic>, String> {
 // The plugin dispatches asynchronously on Windows and discards the OS result.
 // Use our own app identity and propagate submission failures to the UI.
 #[cfg(windows)]
-async fn send_alert(app: &AppHandle, body: &'static str) -> bool {
+pub(crate) async fn send_alert(app: &AppHandle, body: &'static str) -> bool {
     let id = app.config().identifier.clone();
     tokio::task::spawn_blocking(move || {
         notify_rust::Notification::new()
@@ -169,13 +177,56 @@ async fn send_alert(app: &AppHandle, body: &'static str) -> bool {
     .unwrap_or(false)
 }
 #[cfg(not(windows))]
-async fn send_alert(app: &AppHandle, body: &'static str) -> bool {
+pub(crate) async fn send_alert(app: &AppHandle, body: &'static str) -> bool {
     app.notification()
         .builder()
         .title("Network Toolkit")
         .body(body)
         .show()
         .is_ok()
+}
+
+/// Background service monitors, keyed by favorite id. They are independent of
+/// the foreground `Session`, so diagnostics and tools never cancel them.
+#[derive(Default)]
+pub struct Monitors(Mutex<HashMap<i64, Arc<Notify>>>);
+impl Monitors {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<i64, Arc<Notify>>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn register(&self, service: i64) -> Result<Arc<Notify>, String> {
+        let mut map = self.lock();
+        if map.contains_key(&service) {
+            return Err("此服務已在監控中".into());
+        }
+        let stop = Arc::new(Notify::new());
+        map.insert(service, stop.clone());
+        Ok(stop)
+    }
+    fn release(&self, service: i64, stop: &Arc<Notify>) {
+        let mut map = self.lock();
+        if map.get(&service).is_some_and(|s| Arc::ptr_eq(s, stop)) {
+            map.remove(&service);
+        }
+    }
+    /// Returns whether a monitor was running for this service.
+    pub fn stop(&self, service: i64) -> bool {
+        self.lock().get(&service).map(|s| s.notify_one()).is_some()
+    }
+    pub fn active(&self) -> bool {
+        !self.lock().is_empty()
+    }
+}
+/// Unregisters a monitor even when the webview drops the command future.
+struct Registration<'a> {
+    monitors: &'a Monitors,
+    service: i64,
+    stop: Arc<Notify>,
+}
+impl Drop for Registration<'_> {
+    fn drop(&mut self) {
+        self.monitors.release(self.service, &self.stop)
+    }
 }
 
 #[derive(Serialize)]
@@ -192,8 +243,7 @@ fn transition(previous: Option<bool>, ok: bool) -> bool {
 #[tauri::command]
 pub async fn follow(
     app: AppHandle,
-    state: tauri::State<'_, super::Session>,
-    id: u32,
+    monitors: tauri::State<'_, Monitors>,
     service: i64,
     notify: bool,
     english: Option<bool>,
@@ -212,35 +262,44 @@ pub async fn follow(
         mode,
         family: Family::Auto,
     };
-    state
-        .run(id, async {
-            let mut previous = None;
-            loop {
-                let report = plan.run(&item.origin, None, Duration::from_secs(5)).await?;
-                let ok = record(&mut open(&app)?, service, &report).map_err(db_error)?;
-                let mut delivered = true;
-                let changed = transition(previous, ok);
-                if notify && changed {
-                    let body = match (english.unwrap_or(false), ok) {
-                        (true, true) => "Service recovered",
-                        (true, false) => "Service check failed",
-                        (false, true) => "監控服務已恢復",
-                        (false, false) => "監控服務檢查失敗",
-                    };
-                    delivered = send_alert(&app, body).await;
-                }
-                previous = Some(ok);
-                updates
-                    .send(Update {
-                        delivered,
-                        changed,
-                        ok,
-                    })
-                    .map_err(|_| "監控通道已關閉")?;
-                tokio::time::sleep(Duration::from_secs(item.interval.into())).await;
+    let registration = Registration {
+        monitors: &monitors,
+        service,
+        stop: monitors.register(service)?,
+    };
+    ntk_core::cancellable(registration.stop.notified(), async {
+        let mut previous = None;
+        loop {
+            let report = plan.run(&item.origin, None, Duration::from_secs(5)).await?;
+            let ok = record(&mut open(&app)?, service, &report).map_err(db_error)?;
+            let mut delivered = true;
+            let changed = transition(previous, ok);
+            if notify && changed {
+                let body = match (english.unwrap_or(false), ok) {
+                    (true, true) => "Service recovered",
+                    (true, false) => "Service check failed",
+                    (false, true) => "監控服務已恢復",
+                    (false, false) => "監控服務檢查失敗",
+                };
+                delivered = send_alert(&app, body).await;
             }
-        })
-        .await
+            previous = Some(ok);
+            updates
+                .send(Update {
+                    delivered,
+                    changed,
+                    ok,
+                })
+                .map_err(|_| "監控通道已關閉")?;
+            tokio::time::sleep(Duration::from_secs(item.interval.into())).await;
+        }
+    })
+    .await
+    .map_err(|code| format!("[{code:?}] {}", code.message()))?
+}
+#[tauri::command]
+pub fn unfollow(monitors: tauri::State<'_, Monitors>, service: i64) -> bool {
+    monitors.stop(service)
 }
 
 fn render(entries: &[Entry], format: &str) -> Result<String, String> {
@@ -296,6 +355,37 @@ pub async fn export_history(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn monitors_are_independent_and_release_on_drop() {
+        let monitors = Monitors::default();
+        let a = monitors.register(1).unwrap();
+        assert!(monitors.register(1).is_err());
+        let b = monitors.register(2).unwrap();
+        assert!(monitors.stop(1));
+        // A stop sent before the monitor awaits it is still delivered.
+        a.notified().await;
+        drop(Registration {
+            monitors: &monitors,
+            service: 1,
+            stop: a,
+        });
+        assert!(!monitors.stop(1) && monitors.active());
+        // A stale registration must not remove a newer monitor for the same id.
+        let newer = monitors.register(1).unwrap();
+        monitors.release(1, &b);
+        assert!(monitors.stop(1));
+        drop(Registration {
+            monitors: &monitors,
+            service: 1,
+            stop: newer,
+        });
+        drop(Registration {
+            monitors: &monitors,
+            service: 2,
+            stop: b,
+        });
+        assert!(!monitors.active());
+    }
     #[test]
     fn only_changes_notify() {
         assert!(!transition(None, false));

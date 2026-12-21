@@ -84,6 +84,7 @@ async fn http(input: Input) -> Result<String, String> {
     let client = tokio::task::spawn_blocking(|| {
         reqwest::Client::builder()
             .no_proxy()
+            .user_agent(service::USER_AGENT)
             .redirect(reqwest::redirect::Policy::none())
             .build()
     })
@@ -327,6 +328,7 @@ mod tests {
             }
             let req = String::from_utf8(bytes).unwrap();
             assert!(req.starts_with("POST /test?q=private ") && req.contains("x-test: local"));
+            assert!(req.contains("user-agent: NetworkToolkit/"));
             stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: /private\r\nSet-Cookie: hidden\r\nContent-Length: 2\r\n\r\nok").await.unwrap()
         });
         let text = run(

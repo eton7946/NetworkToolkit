@@ -312,8 +312,8 @@ async function copy() {
               "Enter a domain or an IP for PTR. Leave DNS blank for system settings or compare two comma-separated resolver IPs. Trace stops at 20 hops.",
             ),
             t(
-              "收藏會在本機保存服務位址。手動啟動後才會定期檢查，系統匣可隱藏視窗。通知只在狀態改變時傳送。",
-              "Favorites store addresses locally. Start monitoring manually and use the tray to hide the window. Alerts only fire on status changes.",
+              "收藏會在本機保存服務位址。手動啟動後定期檢查，切換其他分頁不會中斷，監控中關閉視窗會縮到系統匣。通知只在狀態改變時傳送。",
+              "Favorites store addresses locally. Start monitoring manually. It keeps running while you use other tabs, and closing the window hides it to the tray. Alerts only fire on status changes.",
             ),
             t(
               "輸入與結果不寫入歷史。網路請求會送出標頭和本文，畫面可能含敏感資料。",
@@ -322,8 +322,9 @@ async function copy() {
           ][tab]
         }}
       </p>
+      <HistoryPanel v-show="tab === 6" :visible="tab === 6" />
       <DeveloperPanel v-if="tab === 7" @busy="busy = $event" />
-      <HistoryPanel v-else-if="tab === 6" @busy="busy = $event" />
+      <template v-else-if="tab === 6"></template>
       <form v-else-if="tab === 4" @submit.prevent="run">
         <label
           >{{ t("位址與前綴", "Address and prefix")

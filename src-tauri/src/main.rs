@@ -1,7 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod history;
 use ntk_core::{cancellable, Report, Window};
-use std::{future::Future, time::Duration};
+use std::{
+    future::Future,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 use tauri::Manager;
 use tokio::sync::watch;
 
@@ -125,8 +129,12 @@ async fn developer(
         )
         .await
 }
+static ENGLISH: AtomicBool = AtomicBool::new(false);
+static HIDE_NOTICE_SENT: AtomicBool = AtomicBool::new(false);
+
 #[tauri::command]
 fn tray_language(app: tauri::AppHandle, english: bool) -> Result<(), String> {
+    ENGLISH.store(english, Ordering::Relaxed);
     let Some(menu) = app.try_state::<tauri::menu::Menu<tauri::Wry>>() else {
         return Ok(());
     };
@@ -201,6 +209,29 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     app.manage(menu);
     Ok(())
 }
+/// Closing the window while a service is monitored hides it to the tray so
+/// monitoring keeps running. Without a tray the window could not be reopened,
+/// so it closes normally in that case.
+fn on_close(window: &tauri::Window, api: &tauri::CloseRequestApi) {
+    let app = window.app_handle();
+    let tray = app.try_state::<tauri::menu::Menu<tauri::Wry>>().is_some();
+    if !tray || !app.state::<history::Monitors>().active() {
+        return;
+    }
+    api.prevent_close();
+    let _ = window.hide();
+    if !smoke_mode() && !HIDE_NOTICE_SENT.swap(true, Ordering::Relaxed) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let body = if ENGLISH.load(Ordering::Relaxed) {
+                "Still monitoring in the background. Open or quit from the tray."
+            } else {
+                "仍在背景監控，可從系統匣開啟或結束"
+            };
+            history::send_alert(&app, body).await;
+        });
+    }
+}
 fn main() {
     // Keep the process-private in-memory database alive between smoke commands.
     let _smoke_db = smoke_mode().then(|| history::smoke_db().expect("smoke database"));
@@ -212,9 +243,15 @@ fn main() {
             }
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                on_close(window, api)
+            }
+        })
         .manage(Session {
             generation: watch::channel(0).0,
         })
+        .manage(history::Monitors::default())
         .invoke_handler(tauri::generate_handler![
             smoke_request,
             smoke_complete,
@@ -232,6 +269,7 @@ fn main() {
             history::remove_service,
             history::service_history,
             history::follow,
+            history::unfollow,
             history::traffic,
             history::export_history
         ])
