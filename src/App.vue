@@ -229,7 +229,7 @@ async function copy() {
   <header>
     <strong><Activity /> Network Toolkit</strong>
     <div class="settings">
-      <small>v1.0.0</small>
+      <small>v1.0.0-rc.1</small>
       <button
         class="locale"
         :disabled="busy"

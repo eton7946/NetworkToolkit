@@ -1,5 +1,14 @@
 name: Build and test
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+    inputs:
+      upload:
+        description: Upload the verified unsigned packages for a draft pre-release
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -50,7 +59,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      # Keep unsigned packages on ephemeral runners only.
+      # Unsigned packages stay on ephemeral runners unless the pre-release workflow asks for them.
       - name: Check out the last pre-1.0 source for the upgrade fixture
         if: runner.os == 'Windows'
         uses: actions/checkout@v4
@@ -86,3 +95,11 @@ jobs:
         timeout-minutes: 4
         if: "!cancelled() && (steps.windows_build.outcome == 'success' || (runner.os == 'macOS' && success()))"
         run: python scripts/verify_candidate.py
+      - name: Hand verified packages to the draft pre-release
+        if: success() && inputs.upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ runner.os }}
+          path: target/release/candidate/
+          if-no-files-found: error
+          retention-days: 1

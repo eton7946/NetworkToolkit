@@ -1,10 +1,10 @@
-# Network Toolkit v1.0.0
+# Network Toolkit v1.0.0-rc.1
 
 [繁體中文](README.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
 A Tokio diagnostic core shared by the ntk CLI and a bilingual Tauri 2 / Vue 3 desktop app. Test one authorized host at a time.
 
-**Release candidate only.** See [release notes and verification](RELEASE.md) before using the native packages. CI tests unsigned candidates on disposable runners without uploading them.
+**Pre-release with unsigned packages.** Available installers are listed under [Releases](https://github.com/eton7946/NetworkToolkit/releases) and marked Pre-release. See [release notes and verification](RELEASE.md) before using them. Regular CI does not upload packages. Only the manually started pre-release workflow stages a draft.
 
 Switch between Traditional Chinese and English in the top right corner. This preference stays on the device. Press Tab then Enter on Skip to content to bypass navigation. The Ping page includes a text list of samples alongside the chart. CLI and some low-level messages remain in Traditional Chinese. System output, DNS data and server bodies stay in their original language.
 

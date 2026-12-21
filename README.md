@@ -1,10 +1,10 @@
-# Network Toolkit v1.0.0
+# Network Toolkit v1.0.0-rc.1
 
 [English](README.en.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
 以 Tokio 核心驅動 ntk 命令列與 Tauri 2、Vue 3 繁中與英文桌面版。每次只診斷一個指定目標，請限於有權測試的服務。
 
-**候選版本，尚未正式發佈。** [發行說明與驗證流程](RELEASE.md) 說明原生套件和簽章狀態。CI 僅在一次性環境驗收，不上傳未簽章套件。
+**預發佈版本，套件未簽章。** 可用的安裝檔列於 [Releases](https://github.com/eton7946/NetworkToolkit/releases)，標示為 Pre-release。[發行說明與驗證流程](RELEASE.md) 說明原生套件和簽章狀態。一般 CI 不上傳套件，只有手動執行的預發佈流程會產生草稿。
 
 右上角可切換繁體中文或英文，偏好僅存於本機。鍵盤使用者可按 Tab 到「跳到內容」，以 Enter 略過導覽。持續 Ping 可展開逐筆結果，不必依靠顏色判讀。CLI 及部分底層訊息仍為繁中。系統工具、網域資料及伺服器本文保留原文。
 

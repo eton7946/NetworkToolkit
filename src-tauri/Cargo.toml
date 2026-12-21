@@ -1,6 +1,6 @@
 [package]
 name="ntk-desktop"
-version="1.0.0"
+version="1.0.0-rc.1"
 edition="2021"
 authors=["eton7946 <44720181+eton7946@users.noreply.github.com>"]
 description="Single-target network diagnostics and local developer tools"

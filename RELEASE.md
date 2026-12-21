@@ -1,6 +1,6 @@
-# Network Toolkit 1.0.0 · Release candidate
+# Network Toolkit 1.0.0-rc.1 · Release candidate
 
-**候選版，尚未簽章或正式發佈。** 目前沒有經驗證的正式下載檔。CI 只建立候選產物，不會推送標籤或公開 GitHub Release。
+**候選版，尚未簽章或正式發佈。** 目前沒有經簽章驗證的正式下載檔。未簽章套件只能以 Pre-release 提供。CI 不會推送標籤或公開 GitHub Release，手動執行的預發佈流程只建立草稿。
 
 ## 繁體中文發行說明
 
@@ -12,7 +12,7 @@
 
 ## English release notes
 
-**Candidate only. No signed public release is verified.** CI stages test artifacts and never publishes a tag or release.
+**Candidate only. No signed public release is verified.** Unsigned packages may only be offered as a pre-release. CI never publishes a tag or release. The manual pre-release workflow only creates a draft.
 
 - Switch the desktop app between Traditional Chinese and English. Navigation, keyboard focus, contrast and narrow layouts have been revised. Ping samples are also available as text.
 - Fixed a Windows release build hang when dispatching diagnosis and monitoring commands. Successful CIDR calculations move keyboard focus to the result.
@@ -38,7 +38,7 @@ cargo build -p ntk --release --locked
 
 The script checks CLI version and offline IPv4/IPv6 results. It launches the desktop executable twice from the extracted NSIS or Debian payload or the macOS bundle. The WebView switches both languages, verifies navigation and calls Rust over IPC. On the first launch, a temporary HTTP server on 127.0.0.1 checks five HEAD requests. The WebView requires a missing-field diagnosis error within three seconds, a valid 204 diagnosis, then 204 → 503 → 204 with matching monitor transitions. It cancels, starts again, checks one more 204, cancels and checks stored history and CIDR. The smoke process uses an in-memory SQLite database and disables notifications for these checks. A second launch checks offline startup. Each launch has a 60-second process timeout. Windows CI also runs the same checks on the standalone release executable.
 
-The script copies candidate files and SHA256SUMS to `target/release/candidate`. CI verifies the files on disposable runners and does not upload unsigned candidates. Use a fresh output directory for each build. Preserve executable permissions when distributing Unix tools.
+The script copies candidate files and SHA256SUMS to `target/release/candidate`. Push and pull-request CI verifies the files on disposable runners and does not upload unsigned candidates. Only the pre-release workflow below uploads them. Use a fresh output directory for each build. Preserve executable permissions when distributing Unix tools.
 
 ### Windows installation acceptance
 
@@ -51,6 +51,14 @@ Before compilation the disposable Windows runner compares two keyboard routes on
 The CIDR keyboard check starts the installed app separately after the monitor check. Only these keyboard launches use `--smoke-test --keyboard-test` with an in-memory database. A passive WebView observer requires trusted Tab on the active input, focus entering the active Calculate button, trusted Enter there and focus entering the expected error field or result. Separate text nodes expose the round and step, document focus, and trusted keydown and keyup target categories without recording field values. The native driver reads those nodes through UI Automation and logs the foreground window, native input focus, all focused descendants and agreement with the global focus object. The host pane can also report focus. The driver focuses only the address input and requires Tab to reach Calculate, then Enter to return focus to invalid input or move to the result. A non-interactive desktop or unavailable keyboard target fails this check. The runner still attempts removal, reinstall and purge where safe, then reports the failed checks together. In-app alerts, Windows submission results, toast history and on-screen Shell UI Automation elements are separate observations. None proves a person saw a banner or heard Narrator. A hosted session may lack an interactive shell. Record missing observations as unverified.
 
 Before release, test installation, upgrade, removal, tray controls, notifications, high zoom and keyboard-only operation on clean machines. Check with Narrator, VoiceOver and Orca. Confirm that saved data is retained during upgrade and that no personal data appears in files for distribution.
+
+## Unsigned pre-release / 未簽章預發佈
+
+1. 將 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、三個 `Cargo.toml`、`Cargo.lock` 及 `src/App.vue` 改為同一個含後綴的版本，例如 `1.0.0-rc.2`，並更新 `.github/prerelease-notes.md`。
+2. 合併至 main 後，在 Actions 手動執行 **Pre-release draft**。它重跑三平台建置與驗證，全部通過才建立標為 Pre-release 的草稿。不含後綴的版本會被拒絕。
+3. 從草稿下載並試裝，再按 Publish release。標籤在公開時才建立，指向受測的提交。
+
+The workflow runs only from main and refuses versions without a pre-release suffix. It renames the verified files per platform and writes one SHA256SUMS. A final version must follow the signing process below.
 
 ## Signing and publication / 簽章與發佈
 

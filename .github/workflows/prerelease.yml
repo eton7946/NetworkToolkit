@@ -1,0 +1,43 @@
+name: Pre-release draft
+# Builds, verifies and stages unsigned packages as a draft. A maintainer publishes it by hand.
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency: prerelease
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: python3 scripts/prerelease.py version >> "$GITHUB_OUTPUT"
+  build:
+    needs: version
+    uses: ./.github/workflows/build.yml
+    with:
+      upload: true
+  draft:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: incoming
+      - run: python3 scripts/prerelease.py stage incoming assets
+      - name: Create the draft
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG already exists. Delete the old draft or raise the version."
+            exit 1
+          fi
+          gh release create "$TAG" assets/* --draft --prerelease --target "$GITHUB_SHA" \
+            --title "Network Toolkit ${TAG#v}" --notes-file .github/prerelease-notes.md
