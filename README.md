@@ -1,6 +1,6 @@
 # Network Toolkit v1.0.0-rc.1
 
-[English](README.en.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
+[English](README.en.md) · [操作手冊](docs/manual.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
 以 Tokio 核心驅動 ntk 命令列與 Tauri 2、Vue 3 繁中與英文桌面版。每次只診斷一個指定目標，請限於有權測試的服務。
 

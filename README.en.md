@@ -1,6 +1,6 @@
 # Network Toolkit v1.0.0-rc.1
 
-[繁體中文](README.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
+[繁體中文](README.md) · [User manual (Traditional Chinese)](docs/manual.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
 A Tokio diagnostic core shared by the ntk CLI and a bilingual Tauri 2 / Vue 3 desktop app. Test one authorized host at a time.
 
