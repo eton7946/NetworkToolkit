@@ -322,7 +322,8 @@ async function copy() {
           ][tab]
         }}
       </p>
-      <HistoryPanel v-show="tab === 6" :visible="tab === 6" />
+      <!-- v-show has no effect on a component with several root nodes. -->
+      <div v-show="tab === 6"><HistoryPanel :visible="tab === 6" /></div>
       <DeveloperPanel v-if="tab === 7" @busy="busy = $event" />
       <template v-else-if="tab === 6"></template>
       <form v-else-if="tab === 4" @submit.prevent="run">
