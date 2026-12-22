@@ -20,7 +20,11 @@ async function smoke(port: number) {
         document.documentElement.lang !== (en ? "en" : "zh-Hant") ||
         document.querySelector("h1")?.textContent?.trim() !==
           (en ? "Network diagnosis" : "檢查網路連線") ||
-        document.querySelectorAll("nav button").length !== 8
+        document.querySelectorAll("nav button").length !== 8 ||
+        // The mounted monitor panel must stay hidden on other tabs.
+        [...document.querySelectorAll("form")].filter(
+          (form) => form.getClientRects().length,
+        ).length !== 1
       )
         throw Error("navigation");
     }
